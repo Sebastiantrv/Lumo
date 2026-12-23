@@ -216,7 +216,7 @@ export default function AdminInicio() {
                               grupo.map((p) =>
                                 adminWrite("movimientos_balance", "insert", {
                                   cliente_id: p.cliente_id,
-                                  tipo: "credito_lumo",
+                                  tipo: "ajuste",
                                   monto: (p.formulas?.precio ?? 0) * p.cantidad,
                                   descripcion: `Balance LUMO por pedido cancelado: ${p.formulas?.nombre ?? "pedido"} x${p.cantidad}`,
                                   referencia_pedido: p.id,

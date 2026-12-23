@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
     .from("pedidos")
     .select("dia_entrega, cantidad")
     .gte("dia_entrega", hoy)
-    .neq("estado", "cancelado");
+    .not("estado", "in", "(cancelado,eliminado)");
   if (error) {
     return NextResponse.json({ error: "No pudimos consultar la disponibilidad" }, { status: 500 });
   }

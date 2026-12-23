@@ -19,7 +19,8 @@ export async function GET(req: NextRequest) {
   }
 
   const token = req.nextUrl.searchParams.get("token");
-  if (!token || token.length > 100) {
+  // La columna `token` es uuid: cualquier otra cosa es un enlace mal copiado.
+  if (!token || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) {
     return NextResponse.json({ error: "Pedido not found" }, { status: 404 });
   }
 

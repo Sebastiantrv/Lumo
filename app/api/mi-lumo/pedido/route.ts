@@ -160,7 +160,7 @@ async function fallbackCreatePedido(
         .from("pedidos")
         .select("cantidad")
         .eq("dia_entrega", dia_entrega)
-        .neq("estado", "cancelado");
+        .not("estado", "in", "(cancelado,eliminado)");
       const botellasUsadas = (pedidosDia ?? []).reduce((s: number, p: { cantidad: number }) => s + p.cantidad, 0);
       const nuevasBotellas = lineas.reduce((s, l) => s + l.cantidad, 0);
       if (botellasUsadas + nuevasBotellas > capacidad) {
