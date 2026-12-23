@@ -1,36 +1,51 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { serviceClient } from "@/lib/supabase-service";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { memberFromRequest } from "@/lib/member-auth";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for") ?? req.ip ?? "unknown";
-  if (!checkRateLimit(ip)) {
+  if (!checkRateLimit(`pedido:${ip}`)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
+  // El dueño del pedido sale del token firmado. Cualquier cliente_id del body se ignora.
+  const member = memberFromRequest(req);
+  if (!member) {
+    return NextResponse.json({ error: "Tu sesión expiró. Ingresa nuevamente." }, { status: 401 });
+  }
 
-  const body = await req.json();
+  const supabase = serviceClient();
+
+  const body = await req.json().catch(() => null);
+  if (!body) {
+    return NextResponse.json({ error: "Faltan campos requeridos" }, { status: 400 });
+  }
 
   // Support both single-formula (legacy) and multi-formula (new)
-  const cliente_id = body.cliente_id;
+  const cliente_id = member.clienteId;
   const dia_entrega = body.dia_entrega;
   const lineas: { formula_id: string; cantidad: number }[] = body.lineas
     ?? [{ formula_id: body.formula_id, cantidad: body.cantidad }];
 
-  if (!cliente_id || !dia_entrega || lineas.length === 0) {
+  const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
+  if (typeof dia_entrega !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dia_entrega) || dia_entrega < hoy) {
+    return NextResponse.json({ error: "Elige una fecha de entrega válida" }, { status: 400 });
+  }
+  if (!Array.isArray(lineas) || lineas.length === 0 || lineas.length > 20) {
     return NextResponse.json({ error: "Faltan campos requeridos" }, { status: 400 });
   }
-
   for (const l of lineas) {
-    if (!l.formula_id || !l.cantidad || l.cantidad < 1) {
+    if (typeof l?.formula_id !== "string" || !Number.isInteger(l.cantidad) || l.cantidad < 1 || l.cantidad > 100) {
       return NextResponse.json({ error: "Fórmula o cantidad inválida" }, { status: 400 });
     }
+  }
+
+  const { data: miembro } = await supabase.from("clientes").select("activo").eq("id", cliente_id).maybeSingle();
+  if (!miembro?.activo) {
+    return NextResponse.json({ error: "Miembro no encontrado o inactivo" }, { status: 403 });
   }
 
   // Try atomic Postgres function first

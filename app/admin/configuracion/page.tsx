@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { adminDb as supabase } from "@/lib/admin-db";
 import { adminWrite } from "@/lib/admin-api";
 import { LUMO_DOMAIN, POLL_INTERVAL_MS, SESSION_MAX_AGE_MS } from "@/lib/constants";
 import { CONFIG_DEFAULTS, CONFIG_KEYS, LumoConfig, fetchConfig, formatHoraLimite } from "@/lib/config";

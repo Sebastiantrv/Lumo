@@ -89,8 +89,9 @@ export default function WaitlistSection() {
     const e: Partial<FormData> = {};
     if (step === 1 && !data.nombre.trim())    e.nombre      = "Ingresa tu nombre.";
     if (step === 2 && !data.whatsapp.trim())  e.whatsapp    = "Ingresa tu WhatsApp.";
-    if (step === 2 && data.whatsapp && !/^[\d\s\+\-\(\)]{7,}$/.test(data.whatsapp))
-                                               e.whatsapp    = "Número no válido.";
+    const digitos = data.whatsapp.replace(/\D/g, "").length;
+    if (step === 2 && data.whatsapp && (!/^[\d\s\+\-\(\)]+$/.test(data.whatsapp) || digitos < 10 || digitos > 15))
+                                               e.whatsapp    = "Escribe tu número a 10 dígitos.";
     if (step === 3 && !data.area.trim())       e.area        = "Ingresa tu empresa.";
     if (step === 4 && !data.formula)           e.formula     = "Selecciona una fórmula.";
     if (step === 5 && !data.preferencia)       e.preferencia = "Selecciona una preferencia.";

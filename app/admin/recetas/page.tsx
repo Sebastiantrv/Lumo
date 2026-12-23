@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { adminDb as supabase } from "@/lib/admin-db";
 import { adminWrite } from "@/lib/admin-api";
 
 type Receta = {

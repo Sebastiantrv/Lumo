@@ -1,5 +1,6 @@
 import NextAuth from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const handler = NextAuth({
   providers: [
@@ -9,7 +10,10 @@ const handler = NextAuth({
         email: { label: "Email", type: "email" },
         password: { label: "Contraseña", type: "password" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
+        const ip = req?.headers?.["x-forwarded-for"] ?? "unknown";
+        if (!checkRateLimit(`login:${ip}`, 10, 15 * 60_000)) return null;
+        if (!process.env.ADMIN_EMAIL || !process.env.ADMIN_PASSWORD) return null;
         if (
           credentials?.email === process.env.ADMIN_EMAIL &&
           credentials?.password === process.env.ADMIN_PASSWORD

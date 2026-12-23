@@ -1,16 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { serviceClient } from "@/lib/supabase-service";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
+  const supabase = serviceClient();
   const ip = req.headers.get("x-forwarded-for") ?? req.ip ?? "unknown";
-  if (!checkRateLimit(ip)) {
+  if (!checkRateLimit(`feedback:${ip}`)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
@@ -106,12 +103,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
+  const supabase = serviceClient();
   const ip = req.headers.get("x-forwarded-for") ?? req.ip ?? "unknown";
-  if (!checkRateLimit(ip)) {
+  if (!checkRateLimit(`feedback:${ip}`)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 

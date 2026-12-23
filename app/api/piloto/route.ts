@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { serviceClient } from "@/lib/supabase-service";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -10,53 +10,73 @@ function generarCodigoMiembro(): string {
 }
 
 export async function POST(req: NextRequest) {
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
+  const supabase = serviceClient();
   const ip = req.headers.get("x-forwarded-for") ?? req.ip ?? "unknown";
-  if (!checkRateLimit(ip)) {
+  if (!checkRateLimit(`piloto:${ip}`)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
-  const body = await req.json();
+  const body = await req.json().catch(() => null);
+  if (!body) {
+    return NextResponse.json({ error: "Solicitud inválida." }, { status: 400 });
+  }
 
-  const nombre = typeof body.nombre === "string" ? body.nombre.trim() : "";
+  const texto = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+
+  const nombre = texto(body.nombre, 80);
   if (!nombre) {
-    return NextResponse.json({ error: "nombre is required" }, { status: 400 });
+    return NextResponse.json({ error: "Escribe tu nombre." }, { status: 400 });
   }
 
-  const whatsapp = typeof body.whatsapp === "string" ? body.whatsapp : "";
-  if (!/[0-9+\s()-]{7,}/.test(whatsapp)) {
-    return NextResponse.json({ error: "whatsapp must be a valid phone number" }, { status: 400 });
+  // Mi LUMO exige 10 dígitos para entrar: con menos, la membresía quedaría inservible.
+  const whatsapp = texto(body.whatsapp, 25);
+  const digitos = whatsapp.replace(/\D/g, "");
+  if (!/^[\d\s+()-]+$/.test(whatsapp) || digitos.length < 10 || digitos.length > 15) {
+    return NextResponse.json({ error: "Escribe tu WhatsApp a 10 dígitos." }, { status: 400 });
   }
+
+  const area = texto(body.area, 100);
+  const formula = texto(body.formula, 40);
+  const evitar = texto(body.restricciones, 300);
 
   try {
-    const restricciones = body.restricciones && body.restricciones !== "Ninguno" ? body.restricciones : null;
+    const restricciones = evitar && evitar !== "Ninguno" ? evitar : null;
     const notasPartes = [
-      body.area ? `Empresa: ${body.area}` : null,
-      body.formula ? `Fórmula preferida: ${body.formula}` : null,
+      area ? `Empresa: ${area}` : null,
+      formula ? `Fórmula preferida: ${formula}` : null,
     ].filter(Boolean);
 
-    const { data: existingCodes } = await supabase
+    const { data: existentes, error: lecturaError } = await supabase
       .from("clientes")
-      .select("codigo_miembro")
-      .not("codigo_miembro", "is", null);
+      .select("codigo_miembro, telefono");
+    if (lecturaError) {
+      console.error("Supabase error:", lecturaError.message);
+      return NextResponse.json({ error: "No pudimos completar tu registro. Intenta de nuevo." }, { status: 500 });
+    }
 
-    const usedCodes = new Set((existingCodes ?? []).map((c: { codigo_miembro: string }) => c.codigo_miembro));
+    // Un registro por número: evita repetir el alta para juntar Balance de cortesía.
+    const ultimos10 = digitos.slice(-10);
+    if ((existentes ?? []).some((c) => (c.telefono ?? "").replace(/\D/g, "").slice(-10) === ultimos10)) {
+      return NextResponse.json(
+        { error: "No pudimos registrar ese número. Si ya eres miembro, escríbenos por WhatsApp." },
+        { status: 409 }
+      );
+    }
+
+    const usedCodes = new Set((existentes ?? []).map((c) => c.codigo_miembro).filter(Boolean));
     let codigo = generarCodigoMiembro();
     let attempts = 0;
     while (usedCodes.has(codigo) && attempts < 50) { codigo = generarCodigoMiembro(); attempts++; }
 
     const { data: clienteRow, error: sbError } = await supabase.from("clientes").insert({
       nombre,
-      telefono: body.whatsapp ?? null,
+      telefono: whatsapp,
       restricciones,
       notas: notasPartes.length > 0 ? notasPartes.join(" | ") : null,
-      empresa: body.area ?? null,
+      empresa: area || null,
       activo: true,
       codigo_miembro: codigo,
-      categoria: body.area ? "empresa" : "amigo",
+      categoria: area ? "empresa" : "amigo",
     }).select("id").single();
 
     if (sbError || !clienteRow) {
@@ -87,13 +107,13 @@ export async function POST(req: NextRequest) {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           fields: {
-            nombre:        body.nombre        ?? "",
-            whatsapp:      body.whatsapp      ?? "",
-            empresa:       body.area          ?? "",
-            formula:       body.formula       ?? "",
-            preferencia:   body.preferencia   ?? "",
-            restricciones: body.restricciones ?? "",
-            timestamp:     body.timestamp     ?? new Date().toISOString(),
+            nombre,
+            whatsapp,
+            empresa:       area,
+            formula,
+            preferencia:   texto(body.preferencia, 40),
+            restricciones: evitar,
+            timestamp:     texto(body.timestamp, 60) || new Date().toISOString(),
           },
         }),
       });

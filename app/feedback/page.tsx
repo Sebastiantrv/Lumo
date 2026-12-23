@@ -4,7 +4,6 @@ import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
-import { supabase } from "@/lib/supabase";
 
 /* ── Design tokens ── */
 const T = {
@@ -107,25 +106,18 @@ function FeedbackContent() {
   useEffect(() => {
     if (!pedidoToken) return;
     (async () => {
-      const { data: pedido } = await supabase
-        .from("pedidos")
-        .select("clientes(nombre), numero_pedido")
-        .eq("token", pedidoToken)
-        .single();
-      const nombre = (pedido as { clientes: { nombre: string } | null; numero_pedido: number | null } | null)?.clientes?.nombre;
-      const numPedido = (pedido as { numero_pedido: number | null } | null)?.numero_pedido ?? null;
+      const res = await fetch(`/api/pedido?token=${encodeURIComponent(pedidoToken)}`, { cache: "no-store" })
+        .catch(() => null);
+      if (!res?.ok) return;
+      const { pedidos, hasFeedback } = await res.json();
+      const nombre: string | undefined = pedidos[0]?.clientes?.nombre;
+      const numPedido: number | null = pedidos[0]?.numero_pedido ?? null;
       if (nombre) {
         setClientName(nombre);
         setData((d) => ({ ...d, nombre }));
       }
       if (numPedido) setNumeroPedido(numPedido);
-
-      const { data: existing } = await supabase
-        .from("feedback")
-        .select("id")
-        .eq("pedido_token", pedidoToken)
-        .limit(1);
-      if (existing && existing.length > 0) setExistingFeedback(true);
+      if (hasFeedback) setExistingFeedback(true);
     })();
   }, [pedidoToken]);
 

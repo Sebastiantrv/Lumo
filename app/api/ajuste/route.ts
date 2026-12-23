@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { serviceClient } from "@/lib/supabase-service";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { isCutoffPassed } from "@/lib/dates";
 import { fetchConfig } from "@/lib/config";
@@ -12,14 +12,11 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for") ?? req.ip ?? "unknown";
-  if (!checkRateLimit(ip)) {
+  if (!checkRateLimit(`ajuste:${ip}`)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
+  const supabase = serviceClient();
 
   const body = await req.json();
   const { token, adjustment_type, requested_date, credit_validity_days } = body;

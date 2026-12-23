@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase";
+import { adminDb as supabase } from "@/lib/admin-db";
 import { adminWrite } from "@/lib/admin-api";
 import { SORPRESA_ID } from "@/lib/constants";
 import { todayStr, addDays, formatDateLabel, greeting, getWeekRange, getTipoPedido, localStr } from "@/lib/dates";

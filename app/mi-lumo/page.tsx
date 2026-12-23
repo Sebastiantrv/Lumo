@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase";
+import { SESSION_KEY, memberFetch } from "@/lib/member-session";
 import { CONFIG_DEFAULTS, fetchConfig } from "@/lib/config";
 import { useConfig } from "@/lib/use-config";
 import { todayStr } from "@/lib/dates";
@@ -64,7 +64,6 @@ const VERDE = "#4A5E3A";
 const TROPICAL = "#B8860B";
 const ACCENT = "#E6A800";
 const ROJO = "#7A2030";
-const SESSION_KEY = "lumo_session";
 
 const FORMULA_DESCRIPTIONS: Record<string, string> = {
   "verde fresco": "Ligero, herbal y fresco.",
@@ -304,6 +303,7 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
   const [showRecarga, setShowRecarga] = useState(false);
   const [tab, setTab] = useState<"historial" | "perfil">("historial");
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [pullDistance, setPullDistance] = useState(0);
   const touchStartY = useRef(0);
   const isPulling = useRef(false);
@@ -332,35 +332,25 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
   }
 
   const load = useCallback(async () => {
-    // Verify member is still active
-    const { data: check } = await supabase
-      .from("clientes")
-      .select("activo")
-      .eq("id", miembro.id)
-      .single();
-    if (!check?.activo) {
+    // El servidor filtra todo por el miembro del token; aquí no se consulta la base.
+    let res: Response | null = null;
+    try {
+      res = await memberFetch("/api/mi-lumo/datos");
+    } catch {
+      res = null;
+    }
+    if (res?.status === 401 || res?.status === 403) {
       onLogout();
       return;
     }
-
-    const [{ data: f }, { data: recetas }, { data: p }, { data: m }, { data: fbData }] = await Promise.all([
-      supabase.from("formulas").select("id, nombre, slug, color_acento, precio").order("nombre"),
-      supabase.from("recetas").select("formula_id, ingredientes(nombre)"),
-      supabase
-        .from("pedidos")
-        .select("id, cantidad, estado, dia_entrega, formula_id, token, numero_pedido, created_at, formulas(nombre, color_acento)")
-        .eq("cliente_id", miembro.id)
-        .order("dia_entrega", { ascending: false }),
-      supabase
-        .from("movimientos_balance")
-        .select("id, tipo, monto, descripcion, referencia_pedido, created_at")
-        .eq("cliente_id", miembro.id)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("feedback")
-        .select("pedido_token")
-        .not("pedido_token", "is", null),
-    ]);
+    if (!res?.ok) {
+      // Falla temporal: conservamos lo que ya había en pantalla.
+      setLoadError(true);
+      setLoading(false);
+      return;
+    }
+    setLoadError(false);
+    const { formulas: f, recetas, pedidos: p, movimientos: m, feedbackTokens: fb } = await res.json();
 
     const formulasWithIng: FormulaWithIngredients[] = ((f ?? []) as unknown as Formula[]).map((formula) => {
       const recetasFormula = (recetas ?? []).filter((r: { formula_id: string }) => r.formula_id === formula.id);
@@ -374,12 +364,10 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
     setFormulas(formulasWithIng);
     setPedidos((p ?? []) as unknown as Pedido[]);
     setMovimientos((m ?? []) as unknown as Movimiento[]);
-    const tokens = (p ?? []).map((ped: { token: string | null }) => ped.token).filter(Boolean) as string[];
-    const fbTokenSet = new Set((fbData ?? []).map((fb: { pedido_token: string }) => fb.pedido_token).filter((t: string) => tokens.includes(t)));
-    setFeedbackTokens(fbTokenSet);
+    setFeedbackTokens(new Set<string>(fb ?? []));
     setBalance((m ?? []).reduce((s: number, mov: { monto: number }) => s + mov.monto, 0));
     setLoading(false);
-  }, [miembro.id, onLogout]);
+  }, [onLogout]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -439,6 +427,22 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
     );
   }
 
+  // Sin datos no pintamos el dashboard: mostraría un balance de $0 que no es real.
+  if (loadError && formulas.length === 0) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 px-6 text-center" style={{ background: CREAM }}>
+        <p className="font-inter text-sm" style={{ color: "#6A6A6A" }}>No pudimos cargar tu información.</p>
+        <button
+          onClick={() => { setLoading(true); load(); }}
+          className="rounded-full px-6 py-3 font-inter text-sm"
+          style={{ background: VERDE, color: CREAM }}
+        >
+          Reintentar
+        </button>
+      </div>
+    );
+  }
+
   const groupedActivos = groupByToken(pedidosActivos).sort((a, b) => a.diaEntrega.localeCompare(b.diaEntrega));
 
   // Reservation flow takes over the screen
@@ -447,7 +451,6 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
       <ReservaFlow
         key={reservaPrefill ? `repetir-${reservaPrefill.map((l) => `${l.formulaId}x${l.cantidad}`).join("-")}` : "nueva"}
         miembro={miembro}
-        clienteId={miembro.id}
         formulas={formulas}
         balance={balance}
         prefill={reservaPrefill}
@@ -973,7 +976,6 @@ function MomentosLumoSection({
 
 function ReservaFlow({
   miembro,
-  clienteId,
   formulas,
   balance,
   prefill,
@@ -981,7 +983,6 @@ function ReservaFlow({
   onSuccess,
 }: {
   miembro: Miembro;
-  clienteId: string;
   formulas: FormulaWithIngredients[];
   balance: number;
   /** Líneas precargadas al repetir un pedido anterior. Solo define el
@@ -1010,20 +1011,8 @@ function ReservaFlow({
       setCapacidadDiaria(conf.capacidadDiaria);
       setDiasActivos(conf.diasEntrega);
       setWhatsappLumo(conf.whatsappLumo);
-      const parsedDias: number[] | undefined = conf.diasEntrega;
-
-      const deliveryDays = getNextDeliveryDays(parsedDias);
-      const disponibles = deliveryDays.filter((d) => d.disponible);
-      if (disponibles.length > 0) {
-        const { data: peds } = await supabase
-          .from("pedidos")
-          .select("dia_entrega, cantidad")
-          .in("dia_entrega", disponibles.map((d) => d.value))
-          .neq("estado", "cancelado");
-        const counts: Record<string, number> = {};
-        for (const p of peds ?? []) counts[p.dia_entrega] = (counts[p.dia_entrega] ?? 0) + p.cantidad;
-        setPedidosPorDia(counts);
-      }
+      const res = await memberFetch("/api/mi-lumo/disponibilidad");
+      if (res.ok) setPedidosPorDia((await res.json()).porDia);
     })();
   }, []);
 
@@ -1073,11 +1062,10 @@ function ReservaFlow({
     setSaving(true);
     setError("");
     try {
-      const res = await fetch("/api/mi-lumo/pedido", {
+      const res = await memberFetch("/api/mi-lumo/pedido", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          cliente_id: clienteId,
           dia_entrega: diaEntrega,
           lineas: lineas.map((l) => ({ formula_id: l.formulaId, cantidad: l.cantidad })),
         }),

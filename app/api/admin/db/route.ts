@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
+import { isAdmin } from "@/lib/admin-auth";
 
 const ALLOWED_TABLES = [
   "clientes", "pedidos", "movimientos_balance", "ajustes_pedido",
@@ -7,6 +8,10 @@ const ALLOWED_TABLES = [
 ];
 
 export async function POST(req: NextRequest) {
+  if (!(await isAdmin(req))) {
+    return NextResponse.json({ ok: false, error: "No autorizado" }, { status: 401 });
+  }
+
   const { table, operation, payload, filters, options } = await req.json();
 
   if (!ALLOWED_TABLES.includes(table)) {

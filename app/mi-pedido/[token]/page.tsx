@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback } from "react";
-import { supabase } from "@/lib/supabase";
 import { POLL_INTERVAL_MS } from "@/lib/constants";
 import { useConfig } from "@/lib/use-config";
 import { formatDateLabel, formatHora, formatCreatedDate, capitalize, isCutoffPassed } from "@/lib/dates";
@@ -20,7 +19,7 @@ interface Pedido {
   hora_entrega_estimada?: string | null;
   ingredientes_excluidos?: string[] | null;
   notas?: string | null;
-  clientes: { nombre: string; telefono: string };
+  clientes: { nombre: string };
   formulas: { nombre: string; slug: string; color_acento: string };
 }
 
@@ -663,32 +662,20 @@ export default function MiPedidoPage({
     if (!token) return;
 
     async function fetchPedidos() {
-      const { data, error } = await supabase
-        .from("pedidos")
-        .select(
-          "*, created_at, numero_pedido, clientes(nombre, telefono), formulas(nombre, slug, color_acento)"
-        )
-        .eq("token", token)
-        .neq("estado", "eliminado");
-
-      if (error || !data || data.length === 0) {
+      const res = await fetch(`/api/pedido?token=${encodeURIComponent(token!)}`, { cache: "no-store" })
+        .catch(() => null);
+      // Solo "no existe" es definitivo; otra falla se reintenta en el siguiente sondeo.
+      if (res?.status === 404) {
         setNotFound(true);
         return;
       }
-      setPedidos(data as unknown as Pedido[]);
-    }
-
-    async function checkFeedback() {
-      const { data } = await supabase
-        .from("feedback")
-        .select("id")
-        .eq("pedido_token", token)
-        .limit(1);
-      if (data && data.length > 0) setHasFeedback(true);
+      if (!res?.ok) return;
+      const data = await res.json();
+      setPedidos(data.pedidos as Pedido[]);
+      if (data.hasFeedback) setHasFeedback(true);
     }
 
     fetchPedidos();
-    checkFeedback();
     const interval = setInterval(fetchPedidos, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
   }, [token]);

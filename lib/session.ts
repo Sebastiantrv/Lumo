@@ -3,13 +3,19 @@ import { createHmac, timingSafeEqual } from "crypto";
 // Falls back to the service-role key (already a server-only secret present
 // in every deploy) so this works without a new required env var. Setting a
 // dedicated SESSION_SECRET is still recommended — see recommendation below.
-const SECRET =
-  process.env.SESSION_SECRET ||
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  "lumo-dev-fallback-secret";
+// Se resuelve al firmar (no al importar) para no romper el build sin variables.
+function secret(): string {
+  const value = process.env.SESSION_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (value) return value;
+  // El repo es público: en producción un secreto de respaldo permitiría forjar sesiones.
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Falta SESSION_SECRET o SUPABASE_SERVICE_ROLE_KEY");
+  }
+  return "lumo-dev-fallback-secret";
+}
 
 function sign(payload: string): string {
-  return createHmac("sha256", SECRET).update(payload).digest("base64url");
+  return createHmac("sha256", secret()).update(payload).digest("base64url");
 }
 
 /**

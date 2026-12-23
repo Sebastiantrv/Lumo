@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { serviceClient } from "@/lib/supabase-service";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { verifySessionToken } from "@/lib/session";
 import { SESSION_MAX_AGE_MS } from "@/lib/constants";
@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for") ?? req.ip ?? "unknown";
-  if (!checkRateLimit(ip, 30, 60_000)) {
+  if (!checkRateLimit(`session:${ip}`, 30, 60_000)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
@@ -26,10 +26,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Sesión inválida o expirada" }, { status: 401 });
   }
 
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
+  const supabase = serviceClient();
 
   const { data: cliente, error } = await supabase
     .from("clientes")
