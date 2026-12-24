@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { adminDb as supabase } from "@/lib/admin-db";
 import { adminWrite } from "@/lib/admin-api";
+import GiftCard, { MENSAJE_REGALO_MAX } from "@/components/GiftCard";
 import { SORPRESA_ID } from "@/lib/constants";
 import { getTipoPedido, formatDateShort } from "@/lib/dates";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
@@ -255,6 +256,7 @@ export default function ClientesPage() {
       {showRecargaModal && (
         <RecargaBalanceModal clienteId={showRecargaModal} clienteNombre={clientes.find((c) => c.id === showRecargaModal)?.nombre ?? ""}
           codigoMiembro={clientes.find((c) => c.id === showRecargaModal)?.codigo_miembro ?? ""}
+          telefono={clientes.find((c) => c.id === showRecargaModal)?.telefono ?? null}
           onClose={() => setShowRecargaModal(null)} onSaved={() => { setShowRecargaModal(null); load(); }} />
       )}
     </div>
@@ -495,14 +497,16 @@ function opcionStyle(activa: boolean): React.CSSProperties {
   };
 }
 
-function RecargaBalanceModal({ clienteId, clienteNombre, codigoMiembro, onClose, onSaved }: {
-  clienteId: string; clienteNombre: string; codigoMiembro: string; onClose: () => void; onSaved: () => void;
+function RecargaBalanceModal({ clienteId, clienteNombre, codigoMiembro, telefono, onClose, onSaved }: {
+  clienteId: string; clienteNombre: string; codigoMiembro: string; telefono: string | null; onClose: () => void; onSaved: () => void;
 }) {
   const [monto, setMonto] = useState("");
   const [montoCustom, setMontoCustom] = useState("");
   const [origen, setOrigen] = useState<"pago" | "regalo">("pago");
   const [metodo, setMetodo] = useState("");
   const [nota, setNota] = useState("");
+  const [mensaje, setMensaje] = useState("");
+  const [enviado, setEnviado] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const presets = [300, 600, 1200];
   const montoFinal = monto === "custom" ? parseFloat(montoCustom) : parseFloat(monto);
@@ -513,13 +517,39 @@ function RecargaBalanceModal({ clienteId, clienteNombre, codigoMiembro, onClose,
     if (!isValid) return;
     setSaving(true);
     const metodoLabel = METODOS_PAGO.find((m) => m.id === metodo)?.label;
-    const descripcion = nota.trim() || (origen === "regalo" ? "Créditos de regalo LUMO" : `Recarga de Balance LUMO · ${metodoLabel}`);
+    const esRegalo = origen === "regalo";
+    const descripcion = esRegalo ? "Regalo de LUMO" : nota.trim() || `Recarga de Balance LUMO · ${metodoLabel}`;
     const res = await adminWrite("movimientos_balance", "insert", {
       cliente_id: clienteId, tipo: "recarga", monto: montoFinal, descripcion,
-      origen, metodo_pago: origen === "pago" ? metodo : null,
+      origen, metodo_pago: esRegalo ? null : metodo,
+      mensaje: esRegalo ? mensaje.trim() || null : null,
+      aviso_pendiente: esRegalo,
     });
     if (!res.ok) { setSaving(false); return; }
+    if (esRegalo) { setEnviado(montoFinal); return; }
     onSaved();
+  }
+
+  if (enviado !== null) {
+    const aviso = `Hola ${clienteNombre} 🍃 Te dejamos un regalo de $${enviado} en tu Balance LUMO.`
+      + (mensaje.trim() ? `\n\n“${mensaje.trim()}”` : "")
+      + `\n\nÁbrelo en ${window.location.origin}/mi-lumo`;
+    return (
+      <Modal title="Regalo enviado" onClose={onSaved}>
+        <p className="font-inter text-sm mb-5" style={{ color: "#8A8A8A" }}>
+          {clienteNombre} verá la tarjeta al abrir Mi LUMO.
+        </p>
+        <div className="flex flex-col gap-2">
+          {telefono && (
+            <a href={buildWhatsAppUrl(telefono, aviso)} target="_blank" rel="noopener noreferrer"
+              className="w-full rounded-xl py-3 font-inter text-sm font-medium text-center" style={{ background: "rgba(74,94,58,0.25)", color: "#6DBF67" }}>
+              Avisarle por WhatsApp
+            </a>
+          )}
+          <button onClick={onSaved} className="w-full rounded-xl py-3 font-inter text-sm font-medium" style={{ background: "#F5F0E8", color: "#0D0D0D" }}>Listo</button>
+        </div>
+      </Modal>
+    );
   }
 
   return (
@@ -567,7 +597,22 @@ function RecargaBalanceModal({ clienteId, clienteNombre, codigoMiembro, onClose,
               onBlur={(e) => (e.currentTarget.style.borderColor = "rgba(255,255,255,0.1)")} />
           )}
         </Field>
-        <Field label="Nota (opcional)"><Input value={nota} onChange={setNota} placeholder="Ej. folio de la transferencia" /></Field>
+        {origen === "pago" ? (
+          <Field label="Concepto (lo ve el miembro)"><Input value={nota} onChange={setNota} placeholder="Ej. Recarga de octubre" /></Field>
+        ) : (
+          <>
+            <Field label="Mensaje en la tarjeta (opcional)">
+              <textarea value={mensaje} onChange={(e) => setMensaje(e.target.value)} maxLength={MENSAJE_REGALO_MAX} rows={2}
+                placeholder="Ej. Gracias por estar desde el inicio 🍃"
+                className="w-full rounded-xl px-4 py-3 font-inter text-sm outline-none resize-none"
+                style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "#F5F0E8" }} />
+              <span className="font-inter text-xs text-right" style={{ color: "#555" }}>{mensaje.length}/{MENSAJE_REGALO_MAX}</span>
+            </Field>
+            <Field label="Así la verá">
+              <GiftCard monto={montoFinal > 0 ? montoFinal : 0} mensaje={mensaje} />
+            </Field>
+          </>
+        )}
         <button type="submit" disabled={saving || !isValid} className="w-full rounded-xl py-3 font-inter text-sm font-medium mt-2 flex items-center justify-center gap-2"
           style={{ background: "#E6A800", color: "#0D0D0D", opacity: saving || !isValid ? 0.5 : 1 }}>
           <DropIcon size={14} color="#0D0D0D" />{saving ? "Procesando..." : `${origen === "regalo" ? "Regalar" : "Registrar pago"} ${montoFinal > 0 ? "$" + montoFinal.toLocaleString() : ""}`}

@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
       .order("dia_entrega", { ascending: false }),
     db
       .from("movimientos_balance")
-      .select("id, tipo, monto, descripcion, referencia_pedido, created_at")
+      .select("id, tipo, monto, descripcion, referencia_pedido, created_at, origen, mensaje, aviso_pendiente")
       .eq("cliente_id", member.clienteId)
       .order("created_at", { ascending: false }),
   ]);

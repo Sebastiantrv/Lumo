@@ -9,6 +9,7 @@ import { useConfig } from "@/lib/use-config";
 import { todayStr } from "@/lib/dates";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
 import Navbar from "@/components/Navbar";
+import GiftPopup from "@/components/GiftPopup";
 
 /* ── Types ── */
 type Miembro = {
@@ -56,6 +57,9 @@ type Movimiento = {
   descripcion: string;
   referencia_pedido: string | null;
   created_at: string;
+  origen: string | null;
+  mensaje: string | null;
+  aviso_pendiente: boolean;
 };
 
 /* ── Constants ── */
@@ -370,6 +374,27 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
   }, [onLogout]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Al volver a la app se refresca, para que un regalo nuevo aparezca solo.
+  useEffect(() => {
+    const alVolver = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", alVolver);
+    return () => document.removeEventListener("visibilitychange", alVolver);
+  }, [load]);
+
+  // `movimientos` viene del más nuevo al más viejo: se muestra primero el más viejo.
+  const regalo = [...movimientos].reverse().find((m) => m.aviso_pendiente && m.monto > 0) ?? null;
+  const regaloId = regalo?.id;
+  const cerrarRegalo = useCallback(() => {
+    if (!regaloId) return;
+    setMovimientos((prev) => prev.map((m) => (m.id === regaloId ? { ...m, aviso_pendiente: false } : m)));
+    // Si falla, la tarjeta vuelve a salir la próxima vez.
+    memberFetch("/api/mi-lumo/regalo-visto", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: regaloId }),
+    }).catch(() => {});
+  }, [regaloId]);
 
   const hoy = todayStr();
   const hace3Dias = (() => { const d = new Date(); d.setDate(d.getDate() - 3); return d.toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" }); })();
@@ -733,6 +758,10 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
             </button>
           </div>
         </div>
+      )}
+
+      {regalo && !showReserva && !showRecarga && (
+        <GiftPopup key={regalo.id} monto={Number(regalo.monto)} mensaje={regalo.mensaje} onClose={cerrarRegalo} />
       )}
 
       {/* Añadir Balance — solicitud por WhatsApp */}
@@ -2402,6 +2431,7 @@ function HistorialTab({ pedidos, movimientos, feedbackTokens, onRepetir }: { ped
               </div>
               <div className="flex-1 min-w-0">
                 <p className="font-inter text-sm truncate" style={{ color: "#2D2D2D" }}>{m.descripcion}</p>
+                {m.mensaje && <p className="font-cormorant italic text-sm break-words" style={{ color: "#8A6D1F" }}>“{m.mensaje}”</p>}
                 <p className="font-inter text-xs" style={{ color: "#8A8A7A" }}>{formatDateTime(m.created_at)}</p>
               </div>
               <span className="font-inter text-sm font-medium flex-shrink-0" style={{ color: m.monto > 0 ? "#6DBF67" : "#8A8A7A" }}>

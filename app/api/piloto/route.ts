@@ -95,6 +95,8 @@ export async function POST(req: NextRequest) {
       monto: welcomeBalance,
       descripcion: "Balance LUMO de cortesía",
       origen: "regalo",
+      mensaje: "Te damos la bienvenida a LUMO. Este saldo va por nuestra cuenta.",
+      aviso_pendiente: true,
     });
 
     // Airtable backup
