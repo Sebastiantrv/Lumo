@@ -474,11 +474,25 @@ function FichaMiembro({ cliente, stats, movimientos, balance, onClose, onEditar,
           {cliente.activo && <button onClick={onPedido} className="rounded-lg px-4 py-2 font-inter text-xs font-medium" style={{ background: "rgba(74,94,58,0.2)", color: "#6DBF67", border: "1px solid rgba(74,94,58,0.3)" }}>+ Nuevo pedido</button>}
           <button onClick={onEditar} className="rounded-lg px-4 py-2 font-inter text-xs" style={{ background: "rgba(255,255,255,0.05)", color: "#8A8A8A", border: "1px solid rgba(255,255,255,0.08)" }}>Editar</button>
           <button onClick={handleToggleActivo} disabled={toggling} className="rounded-lg px-4 py-2 font-inter text-xs" style={{ background: "rgba(255,255,255,0.05)", color: "#8A8A8A", border: "1px solid rgba(255,255,255,0.08)" }}>{cliente.activo ? "Desactivar" : "Reactivar"}</button>
-          <button onClick={handleEliminar} className="rounded-lg px-4 py-2 font-inter text-xs ml-auto" style={{ background: "rgba(122,32,48,0.12)", color: "#7A2030", border: "1px solid rgba(122,32,48,0.2)" }}>Eliminar</button>
+          {movimientos.length === 0 && !stats && <button onClick={handleEliminar} className="rounded-lg px-4 py-2 font-inter text-xs ml-auto" style={{ background: "rgba(122,32,48,0.12)", color: "#7A2030", border: "1px solid rgba(122,32,48,0.2)" }}>Eliminar</button>}
         </div>
       </div>
     </div>
   );
+}
+
+const METODOS_PAGO = [
+  { id: "transferencia", label: "Transferencia" },
+  { id: "efectivo", label: "Efectivo" },
+  { id: "tarjeta", label: "Tarjeta" },
+];
+
+function opcionStyle(activa: boolean): React.CSSProperties {
+  return {
+    background: activa ? "rgba(184,134,11,0.2)" : "rgba(255,255,255,0.06)",
+    color: activa ? "#E6A800" : "#8A8A8A",
+    border: activa ? "1px solid rgba(184,134,11,0.4)" : "1px solid rgba(255,255,255,0.08)",
+  };
 }
 
 function RecargaBalanceModal({ clienteId, clienteNombre, codigoMiembro, onClose, onSaved }: {
@@ -486,17 +500,25 @@ function RecargaBalanceModal({ clienteId, clienteNombre, codigoMiembro, onClose,
 }) {
   const [monto, setMonto] = useState("");
   const [montoCustom, setMontoCustom] = useState("");
-  const [descripcion, setDescripcion] = useState("Balance LUMO de cortesía");
+  const [origen, setOrigen] = useState<"pago" | "regalo">("pago");
+  const [metodo, setMetodo] = useState("");
+  const [nota, setNota] = useState("");
   const [saving, setSaving] = useState(false);
   const presets = [300, 600, 1200];
   const montoFinal = monto === "custom" ? parseFloat(montoCustom) : parseFloat(monto);
-  const isValid = montoFinal > 0;
+  const isValid = montoFinal > 0 && (origen === "regalo" || metodo !== "");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!isValid) return;
     setSaving(true);
-    await adminWrite("movimientos_balance", "insert", { cliente_id: clienteId, tipo: "recarga", monto: montoFinal, descripcion });
+    const metodoLabel = METODOS_PAGO.find((m) => m.id === metodo)?.label;
+    const descripcion = nota.trim() || (origen === "regalo" ? "Créditos de regalo LUMO" : `Recarga de Balance LUMO · ${metodoLabel}`);
+    const res = await adminWrite("movimientos_balance", "insert", {
+      cliente_id: clienteId, tipo: "recarga", monto: montoFinal, descripcion,
+      origen, metodo_pago: origen === "pago" ? metodo : null,
+    });
+    if (!res.ok) { setSaving(false); return; }
     onSaved();
   }
 
@@ -507,7 +529,23 @@ function RecargaBalanceModal({ clienteId, clienteNombre, codigoMiembro, onClose,
         <span className="font-inter text-xs" style={{ color: "#B8860B" }}>{codigoMiembro}</span>
       </div>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <Field label="Monto de recarga">
+        <Field label="Tipo">
+          <div className="grid grid-cols-2 gap-2">
+            {([["pago", "Pago recibido"], ["regalo", "Regalo"]] as const).map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setOrigen(id)} className="rounded-xl py-2.5 font-inter text-xs" style={opcionStyle(origen === id)}>{label}</button>
+            ))}
+          </div>
+        </Field>
+        {origen === "pago" && (
+          <Field label="¿Cómo pagó?" required>
+            <div className="grid grid-cols-3 gap-2">
+              {METODOS_PAGO.map((m) => (
+                <button key={m.id} type="button" onClick={() => setMetodo(m.id)} className="rounded-xl py-2.5 font-inter text-xs" style={opcionStyle(metodo === m.id)}>{m.label}</button>
+              ))}
+            </div>
+          </Field>
+        )}
+        <Field label="Monto">
           <div className="grid grid-cols-3 gap-2 mb-2">
             {presets.map((p) => (
               <button key={p} type="button" onClick={() => { setMonto(String(p)); setMontoCustom(""); }}
@@ -529,10 +567,10 @@ function RecargaBalanceModal({ clienteId, clienteNombre, codigoMiembro, onClose,
               onBlur={(e) => (e.currentTarget.style.borderColor = "rgba(255,255,255,0.1)")} />
           )}
         </Field>
-        <Field label="Descripción"><Input value={descripcion} onChange={setDescripcion} placeholder="Ej. Recarga de Balance LUMO" /></Field>
+        <Field label="Nota (opcional)"><Input value={nota} onChange={setNota} placeholder="Ej. folio de la transferencia" /></Field>
         <button type="submit" disabled={saving || !isValid} className="w-full rounded-xl py-3 font-inter text-sm font-medium mt-2 flex items-center justify-center gap-2"
           style={{ background: "#E6A800", color: "#0D0D0D", opacity: saving || !isValid ? 0.5 : 1 }}>
-          <DropIcon size={14} color="#0D0D0D" />{saving ? "Procesando..." : `Recargar ${isValid ? "$" + montoFinal.toLocaleString() : ""}`}
+          <DropIcon size={14} color="#0D0D0D" />{saving ? "Procesando..." : `${origen === "regalo" ? "Regalar" : "Registrar pago"} ${montoFinal > 0 ? "$" + montoFinal.toLocaleString() : ""}`}
         </button>
       </form>
     </Modal>
@@ -643,6 +681,7 @@ function NuevoPedidoModal({ clienteId, clienteNombre, formulas, balanceDisponibl
   const [notas, setNotas] = useState(""); const [excluidos, setExcluidos] = useState<string[]>([]);
   const [ingredientes, setIngredientes] = useState<{ nombre: string }[]>([]); const [preferencia, setPreferencia] = useState("");
   const [saving, setSaving] = useState(false);
+  const [esRegalo, setEsRegalo] = useState(false);
 
   useEffect(() => {
     if (formulaId && formulaId !== SORPRESA_ID) {
@@ -655,7 +694,8 @@ function NuevoPedidoModal({ clienteId, clienteNombre, formulas, balanceDisponibl
     e.preventDefault(); setSaving(true);
     let realFormulaId = formulaId; let esSorpresa = false;
     if (formulaId === SORPRESA_ID) { realFormulaId = formulas[Math.floor(Math.random() * formulas.length)]?.id ?? formulas[0]?.id ?? ""; esSorpresa = true; }
-    await adminWrite("pedidos", "insert", { cliente_id: clienteId, formula_id: realFormulaId, cantidad: parseInt(cantidad), dia_entrega: diaEntrega, notas: notas || null, tipo_pedido: getTipoPedido(diaEntrega), es_sorpresa: esSorpresa, ingredientes_excluidos: excluidos.length > 0 ? excluidos : null, preferencia_sorpresa: preferencia || null });
+    const res = await adminWrite("pedidos", "insert", { es_regalo: esRegalo, cliente_id: clienteId, formula_id: realFormulaId, cantidad: parseInt(cantidad), dia_entrega: diaEntrega, notas: notas || null, tipo_pedido: getTipoPedido(diaEntrega), es_sorpresa: esSorpresa, ingredientes_excluidos: excluidos.length > 0 ? excluidos : null, preferencia_sorpresa: preferencia || null });
+    if (!res.ok) { setSaving(false); return; }
     onSaved();
   }
 
@@ -710,6 +750,11 @@ function NuevoPedidoModal({ clienteId, clienteNombre, formulas, balanceDisponibl
             style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "#F5F0E8", colorScheme: "dark" }} />
         </Field>
         <Field label="Notas (opcional)"><Input value={notas} onChange={setNotas} placeholder="Ej. doble betabel..." /></Field>
+<label className="flex items-center gap-2 font-inter text-xs" style={{ color: "#8A8A8A" }}>
+          <input type="checkbox" checked={esRegalo} onChange={(e) => setEsRegalo(e.target.checked)} />
+          Es de regalo (no descuenta saldo)
+        </label>
+
         <button type="submit" disabled={saving} className="w-full rounded-xl py-3 font-inter text-sm font-medium mt-2"
           style={{ background: "#F5F0E8", color: "#0D0D0D", opacity: saving ? 0.6 : 1 }}>{saving ? "Guardando..." : "Guardar pedido"}</button>
       </form>

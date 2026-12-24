@@ -102,7 +102,7 @@ export default function SemanaPage() {
   }
 
   async function cancelarPedido(ids: string[]) {
-    if (!confirm("¿Cancelar este pedido?")) return;
+    if (!confirm("¿Cancelar este pedido? Si aún no se preparó, se devuelve el saldo cobrado.")) return;
     await Promise.all(ids.map((id) => adminWrite("pedidos", "update", { estado: "cancelado" }, [{ column: "id", value: id }])));
     await load(true);
   }

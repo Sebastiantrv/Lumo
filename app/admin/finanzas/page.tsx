@@ -6,6 +6,8 @@ import { adminWrite } from "@/lib/admin-api";
 
 type Formula = { id: string; nombre: string; slug: string; color_acento: string; precio: number };
 
+type Movimiento = { monto: number; origen: string | null; metodo_pago: string | null; tipo: string; created_at: string };
+
 type Pedido = {
   id: string;
   cantidad: number;
@@ -15,6 +17,7 @@ type Pedido = {
   es_regalo: boolean;
   descuento: number;
   formula_id: string;
+  precio_unitario: number | null;
   clientes: { nombre: string } | null;
   formulas: { nombre: string; color_acento: string; precio: number } | null;
 };
@@ -35,13 +38,14 @@ function getWeekRange(offset = 0) {
 
 function precioFinal(p: Pedido): number {
   if (p.es_regalo) return 0;
-  const unitario = p.formulas?.precio ?? 0;
+  const unitario = p.precio_unitario ?? p.formulas?.precio ?? 0;
   return unitario * p.cantidad * (1 - (p.descuento ?? 0) / 100);
 }
 
 export default function FinanzasPage() {
   const [formulas, setFormulas] = useState<Formula[]>([]);
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
+  const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
   const [weekOffset, setWeekOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [savingPrecio, setSavingPrecio] = useState<string | null>(null);
@@ -51,7 +55,7 @@ export default function FinanzasPage() {
 
   async function load() {
     setLoading(true);
-    const [{ data: f }, { data: p }] = await Promise.all([
+    const [{ data: f }, { data: p }, { data: m }] = await Promise.all([
       supabase.from("formulas").select("*").order("nombre"),
       supabase
         .from("pedidos")
@@ -63,9 +67,11 @@ export default function FinanzasPage() {
         .neq("estado", "cancelado")
         .neq("estado", "eliminado")
         .order("dia_entrega"),
+      supabase.from("movimientos_balance").select("monto, origen, metodo_pago, tipo, created_at"),
     ]);
     setFormulas(f ?? []);
     setPedidos(p ?? []);
+    setMovimientos((m ?? []) as Movimiento[]);
     setLoading(false);
   }
 
@@ -81,14 +87,28 @@ export default function FinanzasPage() {
   }
 
   async function toggleRegalo(pedidoId: string, actual: boolean) {
+    // Marcar o quitar "regalo" devuelve o cobra el saldo; se recarga para reflejarlo.
     await adminWrite("pedidos", "update", { es_regalo: !actual }, [{ column: "id", value: pedidoId }]);
-    setPedidos((prev) => prev.map((p) => p.id === pedidoId ? { ...p, es_regalo: !actual } : p));
+    await load();
   }
 
   async function updateDescuento(pedidoId: string, descuento: number) {
+    if (pedidos.find((p) => p.id === pedidoId)?.descuento === descuento) return;
     await adminWrite("pedidos", "update", { descuento }, [{ column: "id", value: pedidoId }]);
-    setPedidos((prev) => prev.map((p) => p.id === pedidoId ? { ...p, descuento } : p));
+    await load();
   }
+
+  // Semana completa en hora de CDMX (lunes 00:00 a lunes 00:00).
+  const desde = new Date(`${inicio}T00:00:00-06:00`).getTime();
+  const hasta = desde + 7 * 24 * 60 * 60 * 1000;
+  const recargas = movimientos.filter((m) => {
+    const t = new Date(m.created_at).getTime();
+    return m.tipo === "recarga" && t >= desde && t < hasta;
+  });
+  const suma = (lista: Movimiento[]) => lista.reduce((s, m) => s + Number(m.monto), 0);
+  const pagos = recargas.filter((m) => m.origen === "pago");
+  const regalado = suma(recargas.filter((m) => m.origen === "regalo"));
+  const saldoPorEntregar = suma(movimientos);
 
   const pedidosActivos = pedidos;
   const ingresoTotal = pedidosActivos.reduce((s, p) => s + precioFinal(p), 0);
@@ -129,10 +149,22 @@ export default function FinanzasPage() {
         <div className="flex flex-col gap-6">
           {/* Métricas rápidas */}
           <div className="grid grid-cols-3 gap-3">
-            <Metric label="Ingresos" value={`$${ingresoTotal.toLocaleString("es-MX", { minimumFractionDigits: 0 })}`} sub={`${pedidosConIngreso.length} pedidos`} color="#4A5E3A" />
+            <Metric label="Ventas" value={`$${ingresoTotal.toLocaleString("es-MX", { minimumFractionDigits: 0 })}`} sub={`${pedidosConIngreso.length} pedidos`} color="#4A5E3A" />
             <Metric label="Botellas" value={String(botellasTotales)} sub="vendidas" color="#B8860B" />
             <Metric label="Regalos" value={String(regalos)} sub="pedidos sin cargo" color="#7A2030" />
           </div>
+
+          <Panel title="Dinero recibido esta semana">
+            <p className="font-cormorant text-3xl" style={{ color: "#F5F0E8" }}>${suma(pagos).toLocaleString("es-MX")}</p>
+            <div className="flex flex-wrap gap-x-5 gap-y-1 mt-2 font-inter text-xs" style={{ color: "#8A8A8A" }}>
+              {["transferencia", "efectivo", "tarjeta"].map((metodo) => (
+                <span key={metodo}>{metodo.charAt(0).toUpperCase() + metodo.slice(1)}: ${suma(pagos.filter((m) => m.metodo_pago === metodo)).toLocaleString("es-MX")}</span>
+              ))}
+            </div>
+            <p className="font-inter text-xs mt-3" style={{ color: "#555" }}>
+              Créditos regalados: ${regalado.toLocaleString("es-MX")} · Saldo total por entregar a miembros: ${saldoPorEntregar.toLocaleString("es-MX")}
+            </p>
+          </Panel>
 
           {/* Por fórmula */}
           {porFormula.length > 0 && (

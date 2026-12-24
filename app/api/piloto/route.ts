@@ -94,6 +94,7 @@ export async function POST(req: NextRequest) {
       tipo: "recarga",
       monto: welcomeBalance,
       descripcion: "Balance LUMO de cortesía",
+      origen: "regalo",
     });
 
     // Airtable backup

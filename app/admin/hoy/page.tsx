@@ -112,35 +112,13 @@ export default function AdminHoy() {
     // hacerse a mano.
     const puedeAcreditar =
       grupo.length > 0 && grupo.every((p) => p.estado === "pendiente" || p.estado === "confirmado");
-    const totalAcreditar = puedeAcreditar
-      ? grupo.reduce((s, p) => s + (p.formulas?.precio ?? 0) * p.cantidad, 0)
-      : 0;
-
     const mensaje = puedeAcreditar
-      ? `¿Cancelar este pedido? Se acreditarán $${totalAcreditar} a su Balance LUMO.`
-      : "¿Cancelar este pedido? Ya fue preparado, así que no se acredita balance automáticamente.";
+      ? "¿Cancelar este pedido? Se devolverá a su Balance LUMO lo que se le cobró."
+      : "¿Cancelar este pedido? Ya fue preparado, así que no se devuelve balance.";
     if (!confirm(mensaje)) return;
 
     setUpdating(ids[0]);
     await Promise.all(ids.map((id) => adminWrite("pedidos", "update", { estado: "cancelado" }, [{ column: "id", value: id }])));
-
-    if (puedeAcreditar) {
-      const resultados = await Promise.all(
-        grupo.map((p) =>
-          adminWrite("movimientos_balance", "insert", {
-            cliente_id: p.cliente_id,
-            tipo: "ajuste",
-            monto: (p.formulas?.precio ?? 0) * p.cantidad,
-            descripcion: `Balance LUMO por pedido cancelado: ${p.formulas?.nombre ?? "pedido"} x${p.cantidad}`,
-            referencia_pedido: p.id,
-          })
-        )
-      );
-      const fallo = resultados.find((r) => !r.ok);
-      if (fallo) {
-        alert(`El pedido se canceló, pero no se pudo acreditar el balance: ${fallo.error ?? "error desconocido"}. Ajústalo manualmente desde Clientes.`);
-      }
-    }
 
     await load();
     setUpdating(null);

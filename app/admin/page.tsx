@@ -209,26 +209,7 @@ export default function AdminInicio() {
                                 adminWrite("pedidos", "update", { estado: "cancelado" }, [{ column: "id", value: p.id }])
                               )
                             );
-                            const totalAcreditado = grupo.reduce(
-                              (s, p) => s + (p.formulas?.precio ?? 0) * p.cantidad, 0
-                            );
-                            const resultados = await Promise.all(
-                              grupo.map((p) =>
-                                adminWrite("movimientos_balance", "insert", {
-                                  cliente_id: p.cliente_id,
-                                  tipo: "ajuste",
-                                  monto: (p.formulas?.precio ?? 0) * p.cantidad,
-                                  descripcion: `Balance LUMO por pedido cancelado: ${p.formulas?.nombre ?? "pedido"} x${p.cantidad}`,
-                                  referencia_pedido: p.id,
-                                })
-                              )
-                            );
-                            const fallo = resultados.find((r) => !r.ok);
-                            if (fallo) {
-                              alert(`El pedido se canceló, pero no se pudo acreditar el balance: ${fallo.error ?? "error desconocido"}. Ajústalo manualmente desde Clientes.`);
-                            } else {
-                              alert(`Pedido cancelado y $${totalAcreditado} acreditados a su Balance LUMO.`);
-                            }
+                            alert("Pedido cancelado. Lo cobrado volvió a su Balance LUMO.");
                           } else if (grupo.length > 0) {
                             alert("Este pedido ya fue preparado — no se acredita automáticamente. Ajusta el balance manualmente desde Clientes si corresponde.");
                           }
@@ -556,6 +537,7 @@ function NuevoPedidoModal({ clientes, formulas, onClose, onSaved }: {
   const [diaEntrega, setDiaEntrega] = useState(hoyStr);
   const [notas, setNotas] = useState("");
   const [preferencia, setPreferencia] = useState("");
+  const [esRegalo, setEsRegalo] = useState(false);
   const [saving, setSaving] = useState(false);
 
   function updateLinea(idx: number, patch: Partial<LineaFormula>) {
@@ -602,12 +584,13 @@ function NuevoPedidoModal({ clientes, formulas, onClose, onSaved }: {
         es_sorpresa: esSorpresa, ingredientes_excluidos: linea.excluidos.length > 0 ? linea.excluidos : null,
         preferencia_sorpresa: preferencia || null,
         token: sharedToken,
+        es_regalo: esRegalo,
       };
     });
 
-    for (const row of rows) {
-      await adminWrite("pedidos", "insert", row as unknown as Record<string, unknown>);
-    }
+    // Un solo envío: si el saldo no alcanza, no se crea ninguna línea.
+    const res = await adminWrite("pedidos", "insert", rows);
+    if (!res.ok) { setSaving(false); return; }
     onSaved();
   }
 
@@ -738,6 +721,11 @@ function NuevoPedidoModal({ clientes, formulas, onClose, onSaved }: {
               className="w-full rounded-xl px-4 py-3 font-inter text-sm outline-none"
               style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "#F5F0E8" }} />
           </div>
+
+<label className="flex items-center gap-2 font-inter text-xs" style={{ color: "#8A8A8A" }}>
+            <input type="checkbox" checked={esRegalo} onChange={(e) => setEsRegalo(e.target.checked)} />
+            Es de regalo (no descuenta saldo)
+          </label>
 
           <button type="submit" disabled={saving || !clienteId} className="w-full rounded-xl py-3 font-inter text-sm font-medium mt-2"
             style={{ background: "#F5F0E8", color: "#0D0D0D", opacity: saving || !clienteId ? 0.5 : 1 }}>
