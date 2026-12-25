@@ -10,6 +10,7 @@ import { todayStr } from "@/lib/dates";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
 import Navbar from "@/components/Navbar";
 import GiftPopup from "@/components/GiftPopup";
+import { nombreLinea, type Producto } from "@/lib/catalogo";
 
 /* ── Types ── */
 type Miembro = {
@@ -25,18 +26,7 @@ type Miembro = {
   created_at: string;
 };
 
-type Formula = {
-  id: string;
-  nombre: string;
-  slug: string;
-  color_acento: string;
-  precio: number;
-};
-
-type FormulaWithIngredients = Formula & {
-  ingredientes: string[];
-  descripcion: string;
-};
+type FormulaWithIngredients = Producto;
 
 type Pedido = {
   id: string;
@@ -44,6 +34,8 @@ type Pedido = {
   estado: string;
   dia_entrega: string;
   formula_id: string;
+  presentacion_id: string | null;
+  presentacion_nombre: string | null;
   token: string | null;
   numero_pedido: number | null;
   created_at: string;
@@ -68,12 +60,6 @@ const VERDE = "#4A5E3A";
 const TROPICAL = "#B8860B";
 const ACCENT = "#E6A800";
 const ROJO = "#7A2030";
-
-const FORMULA_DESCRIPTIONS: Record<string, string> = {
-  "verde fresco": "Ligero, herbal y fresco.",
-  "rojo vital": "Profundo, terroso y naturalmente dulce.",
-  "tropical hydrate": "Brillante, jugoso e hidratante.",
-};
 
 /* ── Main page ── */
 export default function MiLumoPage() {
@@ -354,18 +340,12 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
       return;
     }
     setLoadError(false);
-    const { formulas: f, recetas, pedidos: p, movimientos: m, feedbackTokens: fb } = await res.json();
+    const { productos, pedidos: p, movimientos: m, feedbackTokens: fb } = await res.json();
 
-    const formulasWithIng: FormulaWithIngredients[] = ((f ?? []) as unknown as Formula[]).map((formula) => {
-      const recetasFormula = (recetas ?? []).filter((r: { formula_id: string }) => r.formula_id === formula.id);
-      const ingredientes = recetasFormula
-        .map((r: any) => r.ingredientes?.nombre ?? (Array.isArray(r.ingredientes) ? r.ingredientes[0]?.nombre : null))
-        .filter(Boolean) as string[];
-      const desc = FORMULA_DESCRIPTIONS[formula.nombre.toLowerCase()] ?? "Prensado en frío cada mañana.";
-      return { ...formula, ingredientes, descripcion: desc };
-    });
-
-    setFormulas(formulasWithIng);
+    setFormulas(((productos ?? []) as Producto[]).map((x) => ({
+      ...x,
+      descripcion: x.descripcion ?? "Prensado en frío cada mañana.",
+    })));
     setPedidos((p ?? []) as unknown as Pedido[]);
     setMovimientos((m ?? []) as unknown as Movimiento[]);
     setFeedbackTokens(new Set<string>(fb ?? []));
@@ -426,15 +406,18 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
   function repetirPedido(grupo: PedidoGroup) {
     const lineas: ReservaLinea[] = [];
     for (const l of grupo.lineas) {
-      if (!formulas.some((f) => f.id === l.formulaId)) {
+      const producto = formulas.find((f) => f.id === l.formulaId && f.estado === "disponible");
+      const pres = producto?.presentaciones.find((x) => x.id === l.presentacionId)
+        ?? (l.presentacionId ? undefined : producto?.presentaciones[0]);
+      if (!pres) {
         setRepetirAviso(
-          "Este pedido ya no puede repetirse completo porque una de sus fórmulas no está disponible."
+          "Este pedido ya no puede repetirse completo porque uno de sus productos no está disponible."
         );
         return;
       }
-      const existente = lineas.find((x) => x.formulaId === l.formulaId);
+      const existente = lineas.find((x) => x.formulaId === l.formulaId && x.presentacionId === pres.id);
       if (existente) existente.cantidad += l.cantidad;
-      else lineas.push({ formulaId: l.formulaId, cantidad: l.cantidad });
+      else lineas.push({ formulaId: l.formulaId, presentacionId: pres.id, cantidad: l.cantidad });
     }
     if (lineas.length === 0) return;
     setRepetirAviso("");
@@ -474,7 +457,7 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
   if (showReserva) {
     return (
       <ReservaFlow
-        key={reservaPrefill ? `repetir-${reservaPrefill.map((l) => `${l.formulaId}x${l.cantidad}`).join("-")}` : "nueva"}
+        key={reservaPrefill ? `repetir-${reservaPrefill.map((l) => `${l.presentacionId}x${l.cantidad}`).join("-")}` : "nueva"}
         miembro={miembro}
         formulas={formulas}
         balance={balance}
@@ -651,7 +634,7 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
                   <div className="flex items-center gap-3">
                     <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: p.formulas?.color_acento ?? VERDE }} />
                     <span className="font-inter text-sm flex-1" style={{ color: "#2D2D2D" }}>
-                      {p.cantidad}x {p.formulas?.nombre ?? "Fórmula"}
+                      {p.cantidad}x {nombreLinea(p.formulas?.nombre, p.presentacion_nombre)}
                     </span>
                     <div className="flex items-center gap-2 flex-shrink-0">
                       {p.numero_pedido && <span className="font-inter text-xs" style={{ color: "#C0C0B0" }}>#{p.numero_pedido}</span>}
@@ -766,7 +749,7 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
 
       {/* Añadir Balance — solicitud por WhatsApp */}
       {showRecarga && (
-        <RecargaModal miembro={miembro} onClose={() => setShowRecarga(false)} />
+        <RecargaModal miembro={miembro} precioRef={precioReferencia(formulas)} onClose={() => setShowRecarga(false)} />
       )}
     </div>
   );
@@ -776,7 +759,12 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
    RESERVA FLOW — Full-screen 3-step experience
    Supports multiple formulas for the same day
    ══════════════════════════════════════════════ */
-type ReservaLinea = { formulaId: string; cantidad: number };
+type ReservaLinea = { formulaId: string; presentacionId: string; cantidad: number };
+
+/** Precio de la presentación principal del primer producto: guía para recargas. */
+function precioReferencia(formulas: FormulaWithIngredients[]) {
+  return Number(formulas[0]?.presentaciones[0]?.precio ?? 85);
+}
 
 // Momentos LUMO: sugerencias para elegir el próximo pedido. NO son packs
 // semanales ni suscripciones — cada sugerencia prellena una sola entrega,
@@ -880,12 +868,12 @@ function MomentosLumoSection({
   const resueltos = MOMENTOS_LUMO.map((momento) => {
     const items = momento.composicion.map((c) => ({
       cantidad: c.cantidad,
-      formula: formulas.find((f) => f.slug === c.slug) ?? null,
+      formula: formulas.find((f) => f.slug === c.slug && f.estado === "disponible") ?? null,
     }));
     const disponible = items.every((it) => it.formula !== null);
     const totalBotellas = momento.composicion.reduce((s, c) => s + c.cantidad, 0);
     const total = disponible
-      ? items.reduce((s, it) => s + (it.formula!.precio ?? 0) * it.cantidad, 0)
+      ? items.reduce((s, it) => s + Number(it.formula!.presentaciones[0].precio) * it.cantidad, 0)
       : 0;
     return { momento, items, disponible, totalBotellas, total };
   }).filter((r) => r.disponible);
@@ -983,7 +971,7 @@ function MomentosLumoSection({
               </p>
               <button
                 onClick={() =>
-                  onElegir(activo.items.map((it) => ({ formulaId: it.formula!.id, cantidad: it.cantidad })))
+                  onElegir(activo.items.map((it) => ({ formulaId: it.formula!.id, presentacionId: it.formula!.presentaciones[0].id, cantidad: it.cantidad })))
                 }
                 className="rounded-xl px-5 font-inter text-[0.78rem] font-medium spring-press flex-1 sm:flex-none"
                 style={{
@@ -1033,6 +1021,7 @@ function ReservaFlow({
   const [whatsappLumo, setWhatsappLumo] = useState(CONFIG_DEFAULTS.whatsappLumo);
   const [diasActivos, setDiasActivos] = useState<number[] | undefined>(undefined);
   const [pedidosPorDia, setPedidosPorDia] = useState<Record<string, number>>({});
+  const [porDiaProducto, setPorDiaProducto] = useState<Record<string, Record<string, number>>>({});
 
   useEffect(() => {
     (async () => {
@@ -1041,24 +1030,31 @@ function ReservaFlow({
       setDiasActivos(conf.diasEntrega);
       setWhatsappLumo(conf.whatsappLumo);
       const res = await memberFetch("/api/mi-lumo/disponibilidad");
-      if (res.ok) setPedidosPorDia((await res.json()).porDia);
+      if (res.ok) {
+        const disponibilidad = await res.json();
+        setPedidosPorDia(disponibilidad.porDia);
+        setPorDiaProducto(disponibilidad.porDiaProducto ?? {});
+      }
     })();
   }, []);
 
-  const total = lineas.reduce((s, l) => {
-    const f = formulas.find((f) => f.id === l.formulaId);
-    return s + (f?.precio ?? 0) * l.cantidad;
-  }, 0);
+  const detalle = (l: ReservaLinea) => {
+    const producto = formulas.find((f) => f.id === l.formulaId);
+    const pres = producto?.presentaciones.find((x) => x.id === l.presentacionId);
+    return { producto, pres, color: producto?.color_acento ?? VERDE, nombre: nombreLinea(producto?.nombre, pres?.nombre) };
+  };
+  const total = lineas.reduce((s, l) => s + Number(detalle(l).pres?.precio ?? 0) * l.cantidad, 0);
   const alcanza = balance >= total;
   const deliveryDays = getNextDeliveryDays(diasActivos);
   const totalBotellas = lineas.reduce((s, l) => s + l.cantidad, 0);
+  const lugares = (lista: ReservaLinea[]) => lista.reduce((s, l) => s + Number(detalle(l).pres?.cupo ?? 1) * l.cantidad, 0);
 
-  function addFormula(formulaId: string) {
-    const existing = lineas.find((l) => l.formulaId === formulaId);
-    if (existing) {
-      setLineas(lineas.map((l) => l.formulaId === formulaId ? { ...l, cantidad: l.cantidad + 1 } : l));
+  function addFormula(formulaId: string, presentacionId: string) {
+    const misma = (l: ReservaLinea) => l.formulaId === formulaId && l.presentacionId === presentacionId;
+    if (lineas.some(misma)) {
+      setLineas(lineas.map((l) => misma(l) ? { ...l, cantidad: l.cantidad + 1 } : l));
     } else {
-      setLineas([...lineas, { formulaId, cantidad: 1 }]);
+      setLineas([...lineas, { formulaId, presentacionId, cantidad: 1 }]);
     }
   }
 
@@ -1068,21 +1064,22 @@ function ReservaFlow({
     setStep(2);
   }
 
-  function removeFormula(formulaId: string) {
-    const existing = lineas.find((l) => l.formulaId === formulaId);
-    if (!existing) return;
-    if (existing.cantidad <= 1) {
-      setLineas(lineas.filter((l) => l.formulaId !== formulaId));
-    } else {
-      setLineas(lineas.map((l) => l.formulaId === formulaId ? { ...l, cantidad: l.cantidad - 1 } : l));
-    }
+  function removeFormula(formulaId: string, presentacionId: string) {
+    const misma = (l: ReservaLinea) => l.formulaId === formulaId && l.presentacionId === presentacionId;
+    setLineas(lineas.map((l) => misma(l) ? { ...l, cantidad: l.cantidad - 1 } : l).filter((l) => l.cantidad > 0));
   }
 
+  /** "completo" también cuando lo elegido ya no cabe ese día. */
   function getAvailability(day: string): "disponible" | "pocos" | "completo" {
+    for (const l of lineas) {
+      const tope = detalle(l).producto?.cupo_diario;
+      if (!tope) continue;
+      const delProducto = lugares(lineas.filter((x) => x.formulaId === l.formulaId));
+      if ((porDiaProducto[day]?.[l.formulaId] ?? 0) + delProducto > tope) return "completo";
+    }
     if (!capacidadDiaria) return "disponible";
-    const used = pedidosPorDia[day] ?? 0;
-    const remaining = capacidadDiaria - used;
-    if (remaining <= 0) return "completo";
+    const remaining = capacidadDiaria - (pedidosPorDia[day] ?? 0);
+    if (remaining <= 0 || lugares(lineas) > remaining) return "completo";
     if (remaining <= Math.ceil(capacidadDiaria * 0.25)) return "pocos";
     return "disponible";
   }
@@ -1096,7 +1093,7 @@ function ReservaFlow({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           dia_entrega: diaEntrega,
-          lineas: lineas.map((l) => ({ formula_id: l.formulaId, cantidad: l.cantidad })),
+          lineas: lineas.map((l) => ({ formula_id: l.formulaId, presentacion_id: l.presentacionId, cantidad: l.cantidad })),
         }),
       });
       const data = await res.json();
@@ -1183,12 +1180,12 @@ function ReservaFlow({
               <div className="h-[2px]" style={{ background: `linear-gradient(90deg, ${VERDE}30, ${VERDE}60, ${VERDE}30)` }} />
               <div className="p-5">
                 {lineas.map((linea) => {
-                  const f = formulas.find((fo) => fo.id === linea.formulaId);
+                  const d = detalle(linea);
                   return (
-                    <div key={linea.formulaId} className="flex items-center gap-3 mb-2 last:mb-0">
-                      <div className="w-2.5 h-2.5 rounded-full" style={{ background: f?.color_acento ?? VERDE }} />
+                    <div key={linea.presentacionId} className="flex items-center gap-3 mb-2 last:mb-0">
+                      <div className="w-2.5 h-2.5 rounded-full" style={{ background: d.color }} />
                       <span className="font-cormorant font-light text-lg" style={{ color: "#1A1A1A" }}>
-                        {linea.cantidad}x {f?.nombre}
+                        {linea.cantidad}x {d.nombre}
                       </span>
                     </div>
                   );
@@ -1261,25 +1258,21 @@ function ReservaFlow({
         {step === 1 && (
           <div className="pt-4" style={{ animation: "lumoFadeUp 0.4s ease both" }}>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {formulas.map((f, i) => {
-              const lineaCant = lineas.find((l) => l.formulaId === f.id)?.cantidad ?? 0;
-              return (
-                <FormulaCard
-                  key={f.id}
-                  formula={f}
-                  cantidad={lineaCant}
-                  delay={i * 0.06}
-                  onAdd={() => addFormula(f.id)}
-                  onRemove={() => removeFormula(f.id)}
-                />
-              );
-            })}
-
+            {formulas.map((f, i) => (
+              <FormulaCard
+                key={f.id}
+                formula={f}
+                lineas={lineas.filter((l) => l.formulaId === f.id)}
+                delay={i * 0.06}
+                onAdd={(presentacionId) => addFormula(f.id, presentacionId)}
+                onRemove={(presentacionId) => removeFormula(f.id, presentacionId)}
+              />
+            ))}
             {lineas.length > 0 && (
               <div className="md:col-span-2 lg:col-span-3" style={{ animation: "lumoFadeUp 0.3s ease both" }}>
                 <div className="rounded-xl p-3.5 mb-3 flex items-center justify-between" style={{ background: "#fff", border: `1px solid ${VERDE}12`, boxShadow: "0 1px 6px rgba(0,0,0,0.03)" }}>
                   <span className="font-inter text-[0.75rem]" style={{ color: "#8A8A7A" }}>
-                    {lineas.length} {lineas.length === 1 ? "fórmula" : "fórmulas"} · {totalBotellas} {totalBotellas === 1 ? "botella" : "botellas"}
+                    {lineas.length} {lineas.length === 1 ? "producto" : "productos"} · {totalBotellas} {totalBotellas === 1 ? "pieza" : "piezas"}
                   </span>
                   <span className="font-cormorant font-light text-lg" style={{ color: "#1A1A1A" }}>
                     ${total.toLocaleString("es-MX")}
@@ -1319,16 +1312,21 @@ function ReservaFlow({
             {/* Selected formulas summary */}
             <div className="rounded-xl p-3 flex flex-wrap gap-2" style={{ background: "#fff", border: "1px solid rgba(0,0,0,0.04)" }}>
               {lineas.map((l) => {
-                const f = formulas.find((fo) => fo.id === l.formulaId);
+                const d = detalle(l);
                 return (
-                  <span key={l.formulaId} className="flex items-center gap-1.5 font-inter text-[0.75rem] px-2.5 py-1 rounded-full" style={{ background: `${f?.color_acento ?? VERDE}08`, color: "#2D2D2D" }}>
-                    <span className="w-2 h-2 rounded-full" style={{ background: f?.color_acento ?? VERDE }} />
-                    {l.cantidad}x {f?.nombre}
+                  <span key={l.presentacionId} className="flex items-center gap-1.5 font-inter text-[0.75rem] px-2.5 py-1 rounded-full" style={{ background: `${d.color}08`, color: "#2D2D2D", border: `1px solid ${d.color}18` }}>
+                    <span className="w-2 h-2 rounded-full" style={{ background: d.color }} />
+                    {l.cantidad}x {d.nombre}
                   </span>
                 );
               })}
             </div>
 
+            {capacidadDiaria && lugares(lineas) > capacidadDiaria ? (
+              <p className="font-inter text-[0.8rem]" style={{ color: ROJO }}>
+                Tu selección es más grande que lo que preparamos en un día. Quita algunas piezas para elegir fecha.
+              </p>
+            ) : null}
             {deliveryDays.length > 0 && deliveryDays.every((d) => d.disponible === false || getAvailability(d.value) === "completo") && (
               <div className="rounded-2xl p-4 flex items-start gap-3" style={{ background: "rgba(184,134,11,0.05)", border: "1px solid rgba(184,134,11,0.12)" }}>
                 <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0" style={{ background: "rgba(184,134,11,0.1)" }}>
@@ -1398,7 +1396,7 @@ function ReservaFlow({
               })}
             </div>
 
-            {diaEntrega && (
+            {diaEntrega && getAvailability(diaEntrega) !== "completo" && (
               <button
                 onClick={() => setStep(3)}
                 className="w-full rounded-2xl py-3.5 font-inter text-sm font-medium spring-press mt-2"
@@ -1423,24 +1421,23 @@ function ReservaFlow({
                 <p className="font-inter text-[0.6rem] tracking-[0.14em] uppercase mb-4" style={{ color: "#9A9A8A" }}>Tu reserva</p>
 
                 {lineas.map((linea) => {
-                  const f = formulas.find((fo) => fo.id === linea.formulaId);
+                  const d = detalle(linea);
                   return (
-                    <div key={linea.formulaId} className="flex items-center gap-3 mb-3 last:mb-0">
-                      <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: `${f?.color_acento ?? VERDE}08` }}>
-                        <BottleIcon size={18} color={f?.color_acento ?? VERDE} />
+                    <div key={linea.presentacionId} className="flex items-center gap-3 mb-3 last:mb-0">
+                      <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: `${d.color}08` }}>
+                        <BottleIcon size={18} color={d.color} />
                       </div>
                       <div>
                         <p className="font-cormorant font-light text-[1.1rem]" style={{ color: "#1A1A1A" }}>
-                          {f?.nombre}
+                          {d.producto?.nombre}
                         </p>
                         <p className="font-inter text-[0.7rem]" style={{ color: "#9A9A8A" }}>
-                          {linea.cantidad} {linea.cantidad === 1 ? "botella" : "botellas"}
+                          {linea.cantidad} × {d.pres?.nombre}
                         </p>
                       </div>
                     </div>
                   );
                 })}
-
                 <div className="h-px my-4" style={{ background: "rgba(0,0,0,0.04)" }} />
 
                 <div className="flex items-center gap-2 mb-4">
@@ -1521,41 +1518,33 @@ function ReservaFlow({
       </div>
 
       </div>
-      {showRecarga && <RecargaModal miembro={miembro} onClose={() => setShowRecarga(false)} />}
+      {showRecarga && <RecargaModal miembro={miembro} precioRef={precioReferencia(formulas)} onClose={() => setShowRecarga(false)} />}
     </div>
   );
 }
 
 /* ── Formula card (premium editorial, multi-select) ── */
-const BOTTLE_IMAGES: Record<string, string> = {
-  "verde-fresco": "/bottle-verde.png",
-  "rojo-vital": "/bottle-rojo.png",
-  "tropical-hydrate": "/bottle-tropical.png",
-};
-
-function getBottleImage(slug: string): string | null {
-  if (BOTTLE_IMAGES[slug]) return BOTTLE_IMAGES[slug];
-  for (const [key, val] of Object.entries(BOTTLE_IMAGES)) {
-    if (slug.includes(key.split("-")[0])) return val;
-  }
-  return null;
-}
-
-function FormulaCard({ formula, cantidad, delay, onAdd, onRemove }: {
+function FormulaCard({ formula, lineas, delay, onAdd, onRemove }: {
   formula: FormulaWithIngredients;
-  cantidad: number;
+  /** Lo que ya está en el carrito de este producto, por tamaño. */
+  lineas: ReservaLinea[];
   delay: number;
-  onAdd: () => void;
-  onRemove: () => void;
+  onAdd: (presentacionId: string) => void;
+  onRemove: (presentacionId: string) => void;
 }) {
+  const [elegida, setElegida] = useState(lineas[0]?.presentacionId ?? formula.presentaciones[0].id);
+  const pres = formula.presentaciones.find((x) => x.id === elegida) ?? formula.presentaciones[0];
+  const cantidad = lineas.find((l) => l.presentacionId === pres.id)?.cantidad ?? 0;
   const color = formula.color_acento;
-  const selected = cantidad > 0;
-  const bottleImg = getBottleImage(formula.slug);
+  const selected = lineas.length > 0;
+  const agotado = formula.estado !== "disponible";
+  const bottleImg = formula.imagen_url;
   return (
     <div
       className="rounded-2xl text-left relative overflow-hidden transition-all duration-200"
       style={{
         background: "#fff",
+        opacity: agotado ? 0.6 : 1,
         border: `1px solid ${selected ? `${color}30` : "rgba(0,0,0,0.04)"}`,
         boxShadow: selected ? `0 2px 16px ${color}08` : "0 1px 4px rgba(0,0,0,0.02)",
         animation: "lumoFadeUp 0.45s ease both",
@@ -1601,23 +1590,40 @@ function FormulaCard({ formula, cantidad, delay, onAdd, onRemove }: {
               {formula.descripcion}
             </p>
 
+            {formula.presentaciones.length > 1 && !agotado && (
+              <div className="flex flex-wrap gap-1.5 mb-2.5">
+                {formula.presentaciones.map((x) => {
+                  const enCarrito = lineas.find((l) => l.presentacionId === x.id)?.cantidad ?? 0;
+                  return (
+                    <button key={x.id} onClick={() => setElegida(x.id)} aria-pressed={x.id === pres.id}
+                      className="font-inter text-[0.65rem] px-2.5 py-1 rounded-full spring-press"
+                      style={{ background: x.id === pres.id ? `${color}12` : "transparent", color: x.id === pres.id ? color : "#9A9A8A", border: `1px solid ${x.id === pres.id ? `${color}40` : "rgba(0,0,0,0.08)"}` }}>
+                      {x.nombre}{enCarrito > 0 ? ` · ${enCarrito}` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="flex items-center justify-between">
               <span className="font-inter text-[0.7rem]" style={{ color: "#9A9A8A" }}>
-                ${formula.precio} por botella
+                ${pres.precio}{formula.presentaciones.length === 1 ? ` · ${pres.nombre}` : ""}
               </span>
 
-              {selected ? (
+              {agotado ? (
+                <span className="font-inter text-[0.7rem] px-3.5 py-1.5 rounded-full" style={{ background: "rgba(0,0,0,0.04)", color: "#9A9A8A" }}>Agotado</span>
+              ) : cantidad > 0 ? (
                 <div className="flex items-center gap-2">
-                  <button onClick={onRemove} className="w-8 h-8 rounded-xl flex items-center justify-center spring-press" style={{ background: `${color}06`, border: `1px solid ${color}12` }}>
+                  <button onClick={() => onRemove(pres.id)} className="w-8 h-8 rounded-xl flex items-center justify-center spring-press" style={{ background: `${color}06`, border: `1px solid ${color}12` }}>
                     <span style={{ color, fontSize: "1.1rem" }}>−</span>
                   </button>
                   <span className="font-cormorant font-light text-lg w-6 text-center" style={{ color: "#1A1A1A" }}>{cantidad}</span>
-                  <button onClick={onAdd} className="w-8 h-8 rounded-xl flex items-center justify-center spring-press" style={{ background: `${color}06`, border: `1px solid ${color}12` }}>
+                  <button onClick={() => onAdd(pres.id)} className="w-8 h-8 rounded-xl flex items-center justify-center spring-press" style={{ background: `${color}06`, border: `1px solid ${color}12` }}>
                     <span style={{ color, fontSize: "1.1rem" }}>+</span>
                   </button>
                 </div>
               ) : (
-                <button onClick={onAdd} className="font-inter text-[0.7rem] px-3.5 py-1.5 rounded-full spring-press" style={{ background: `${color}06`, color, border: `1px solid ${color}12` }}>
+                <button onClick={() => onAdd(pres.id)} className="font-inter text-[0.7rem] px-3.5 py-1.5 rounded-full spring-press" style={{ background: `${color}06`, color, border: `1px solid ${color}12` }}>
                   Agregar
                 </button>
               )}
@@ -1638,22 +1644,18 @@ function FormulaCard({ formula, cantidad, delay, onAdd, onRemove }: {
 }
 
 /* ── Recarga placeholder modal ── */
-// Piloto-only reference for the "múltiplos de $85" hint below — not read
-// from formulas.precio, since that can vary per fórmula and this is a
-// quick-pick UX helper, not a computed price.
-const PRECIO_LUMO_REFERENCIA = 85;
-
 // Packs de Balance LUMO: solo presentación. No son planes ni suscripciones,
 // no prometen descuento y no generan ningún movimiento_balance por sí solos —
 // siguen siendo una solicitud de recarga que se confirma por WhatsApp.
-const PACKS_BALANCE = [
-  { nombre: "Pack 3", amount: 255, botellas: 3, frase: "Para probar la semana" },
-  { nombre: "Pack 5", amount: 425, botellas: 5, frase: "Para mantener tu ritmo" },
-  { nombre: "Pack 10", amount: 850, botellas: 10, frase: "Para tener LUMO listo" },
+const PACKS = [
+  { nombre: "Pack 3", botellas: 3, frase: "Para probar la semana" },
+  { nombre: "Pack 5", botellas: 5, frase: "Para mantener tu ritmo" },
+  { nombre: "Pack 10", botellas: 10, frase: "Para tener LUMO listo" },
 ];
 
-function RecargaModal({ miembro, onClose }: { miembro: Miembro; onClose: () => void }) {
+function RecargaModal({ miembro, precioRef, onClose }: { miembro: Miembro; precioRef: number; onClose: () => void }) {
   const { config } = useConfig();
+  const PACKS_BALANCE = PACKS.map((pk) => ({ ...pk, amount: pk.botellas * precioRef }));
   const [selected, setSelected] = useState<number | "otro" | null>(null);
   const [otroMonto, setOtroMonto] = useState("");
   const [sent, setSent] = useState(false);
@@ -1661,7 +1663,7 @@ function RecargaModal({ miembro, onClose }: { miembro: Miembro; onClose: () => v
   const montoOtro = Number(otroMonto);
   const montoFinal = selected === "otro" ? montoOtro : selected;
   const montoValido = !!montoFinal && montoFinal > 0;
-  const otroNoMultiplo = selected === "otro" && montoOtro > 0 && montoOtro % PRECIO_LUMO_REFERENCIA !== 0;
+  const otroNoMultiplo = selected === "otro" && montoOtro > 0 && montoOtro % precioRef !== 0;
 
   function solicitar() {
     if (!montoValido || !montoFinal) return;
@@ -1808,7 +1810,7 @@ function RecargaModal({ miembro, onClose }: { miembro: Miembro; onClose: () => v
           </div>
           {otroNoMultiplo && (
             <p className="font-inter text-xs mt-1.5" style={{ color: "#8A8A7A" }}>
-              Sugerencia: los packs suelen calcularse en múltiplos de ${PRECIO_LUMO_REFERENCIA}.
+              Sugerencia: los packs suelen calcularse en múltiplos de ${precioRef}.
             </p>
           )}
         </div>
@@ -1987,6 +1989,7 @@ function getRecommendation(
   prefs: ReturnType<typeof derivePreferences>,
   formulas: FormulaWithIngredients[],
 ): { formula: FormulaWithIngredients; reason: string } | null {
+  formulas = formulas.filter((f) => f.estado === "disponible");
   if (formulas.length === 0) return null;
 
   if (prefs.notasPreferida) {
@@ -2365,7 +2368,7 @@ function HistorialTab({ pedidos, movimientos, feedbackTokens, onRepetir }: { ped
               <div className="flex items-center gap-3">
                 <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: p.formulas?.color_acento ?? VERDE }} />
                 <div className="flex-1 min-w-0">
-                  <p className="font-inter text-sm truncate" style={{ color: "#2D2D2D" }}>{p.cantidad}x {p.formulas?.nombre ?? "Fórmula"}</p>
+                  <p className="font-inter text-sm truncate" style={{ color: "#2D2D2D" }}>{p.cantidad}x {nombreLinea(p.formulas?.nombre, p.presentacion_nombre)}</p>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
                   {p.numero_pedido && <span className="font-inter text-xs" style={{ color: "#C0C0B0" }}>#{p.numero_pedido}</span>}
@@ -2544,7 +2547,7 @@ type PedidoGroup = {
   numeroPedido: number | null;
   estado: string;
   diaEntrega: string;
-  lineas: { cantidad: number; formulaId: string; formula: string; color: string }[];
+  lineas: { cantidad: number; formulaId: string; presentacionId: string | null; formula: string; color: string }[];
   totalBotellas: number;
 };
 
@@ -2554,7 +2557,7 @@ function groupByToken(pedidos: Pedido[]): PedidoGroup[] {
     const key = p.token ?? p.id;
     const existing = map.get(key);
     if (existing) {
-      existing.lineas.push({ cantidad: p.cantidad, formulaId: p.formula_id, formula: p.formulas?.nombre ?? "Fórmula", color: p.formulas?.color_acento ?? VERDE });
+      existing.lineas.push({ cantidad: p.cantidad, formulaId: p.formula_id, presentacionId: p.presentacion_id, formula: nombreLinea(p.formulas?.nombre, p.presentacion_nombre), color: p.formulas?.color_acento ?? VERDE });
       existing.totalBotellas += p.cantidad;
       if (p.numero_pedido && !existing.numeroPedido) existing.numeroPedido = p.numero_pedido;
     } else {
@@ -2563,7 +2566,7 @@ function groupByToken(pedidos: Pedido[]): PedidoGroup[] {
         numeroPedido: p.numero_pedido,
         estado: p.estado,
         diaEntrega: p.dia_entrega,
-        lineas: [{ cantidad: p.cantidad, formulaId: p.formula_id, formula: p.formulas?.nombre ?? "Fórmula", color: p.formulas?.color_acento ?? VERDE }],
+        lineas: [{ cantidad: p.cantidad, formulaId: p.formula_id, presentacionId: p.presentacion_id, formula: nombreLinea(p.formulas?.nombre, p.presentacion_nombre), color: p.formulas?.color_acento ?? VERDE }],
         totalBotellas: p.cantidad,
       });
     }

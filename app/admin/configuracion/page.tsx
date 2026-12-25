@@ -5,6 +5,7 @@ import { adminDb as supabase } from "@/lib/admin-db";
 import { adminWrite } from "@/lib/admin-api";
 import { LUMO_DOMAIN, POLL_INTERVAL_MS, SESSION_MAX_AGE_MS } from "@/lib/constants";
 import { CONFIG_DEFAULTS, CONFIG_KEYS, LumoConfig, fetchConfig, formatHoraLimite } from "@/lib/config";
+import Link from "next/link";
 
 /**
  * Consola de configuración de LUMO.
@@ -24,14 +25,10 @@ const DIAS = [
   { value: 6, label: "Sáb" },
 ];
 
-type Formula = { id: string; nombre: string; slug: string; color_acento: string; precio: number };
-
-type Seccion = "capacidad" | "dias" | "hora" | "rangos" | "whatsapp" | "precios";
+type Seccion = "capacidad" | "dias" | "hora" | "rangos" | "whatsapp";
 
 export default function ConfiguracionPage() {
   const [config, setConfig] = useState<LumoConfig>(CONFIG_DEFAULTS);
-  const [formulas, setFormulas] = useState<Formula[]>([]);
-  const [formulasError, setFormulasError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editando, setEditando] = useState<Seccion | null>(null);
@@ -39,20 +36,7 @@ export default function ConfiguracionPage() {
   const [guardado, setGuardado] = useState<Seccion | null>(null);
 
   const load = useCallback(async () => {
-    const [conf, formulasRes] = await Promise.all([
-      fetchConfig(),
-      supabase.from("formulas").select("id, nombre, slug, color_acento, precio").order("nombre"),
-    ]);
-    setConfig(conf);
-    if (formulasRes.error) {
-      // Un error real (columna inexistente, RLS, etc.) no debe verse igual
-      // que "no hay fórmulas": el admin necesita saber cuál es el problema.
-      setFormulasError(formulasRes.error.message);
-      setFormulas([]);
-    } else {
-      setFormulasError(null);
-      setFormulas((formulasRes.data ?? []) as Formula[]);
-    }
+    setConfig(await fetchConfig());
     setLoading(false);
   }, []);
 
@@ -75,28 +59,6 @@ export default function ConfiguracionPage() {
       setConfig(await fetchConfig());
       setEditando(null);
       setGuardado(seccion);
-      setTimeout(() => setGuardado(null), 2000);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "No se pudo guardar");
-    } finally {
-      setGuardando(false);
-    }
-  }
-
-  async function guardarPrecios(precios: Record<string, number>) {
-    setGuardando(true);
-    setError(null);
-    try {
-      const results = await Promise.all(
-        Object.entries(precios).map(([id, precio]) =>
-          adminWrite("formulas", "update", { precio }, [{ column: "id", value: id }])
-        )
-      );
-      const fallo = results.find((r) => !r.ok);
-      if (fallo) throw new Error(fallo.error ?? "No se pudieron guardar los precios");
-      await load();
-      setEditando(null);
-      setGuardado("precios");
       setTimeout(() => setGuardado(null), 2000);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo guardar");
@@ -218,48 +180,11 @@ export default function ConfiguracionPage() {
       </Seccion>
 
       {/* ── Precios ── */}
-      <Seccion titulo="Precios">
-        {formulasError ? (
-          <CardSistema
-            titulo="Precio por fórmula"
-            valor="No se pudo cargar"
-            motivo={`No se pudieron leer las fórmulas de Supabase: ${formulasError}`}
-            donde="Revisa que la tabla formulas exista y tenga la columna precio."
-          />
-        ) : formulas.length === 0 ? (
-          <CardSistema
-            titulo="Precio por fórmula"
-            valor="Sin fórmulas registradas"
-            motivo="No hay fórmulas en la tabla formulas todavía. Créalas directamente en Supabase; crear fórmulas nuevas está fuera del alcance de esta consola."
-            donde="Tabla formulas en Supabase"
-          />
-        ) : (
-          <Card
-            titulo="Precio por fórmula"
-            descripcion="Precio unitario de cada botella. Finanzas lo usa para calcular ingresos."
-            editando={editando === "precios"}
-            guardado={guardado === "precios"}
-            onEditar={() => abrir("precios")}
-            onCancelar={() => setEditando(null)}
-            valorNodo={
-              <div className="flex flex-col gap-2">
-                {formulas.map((f) => (
-                  <div key={f.id} className="flex items-center justify-between">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: f.color_acento }} />
-                      <span className="font-inter text-sm truncate" style={{ color: "#F5F0E8" }}>{f.nombre}</span>
-                    </div>
-                    <span className="font-cormorant text-lg shrink-0 ml-3" style={{ color: f.color_acento }}>
-                      ${f.precio}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            }
-          >
-            <EditorPrecios formulas={formulas} guardando={guardando} onError={setError} onGuardar={guardarPrecios} />
-          </Card>
-        )}
+      <Seccion titulo="Precios y productos">
+        <Link href="/admin/productos" className="rounded-2xl p-4 font-inter text-sm block"
+          style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", color: "#6DBF67" }}>
+          Se administran en Productos →
+        </Link>
       </Seccion>
 
       {/* ── Contacto ── */}
@@ -547,62 +472,6 @@ function EditorWhatsApp({
       <p className="font-inter text-xs" style={{ color: "#555" }}>
         Formato internacional sin símbolos. Si queda vacío o inválido, se usa el número de código.
       </p>
-    </div>
-  );
-}
-
-function EditorPrecios({
-  formulas,
-  guardando,
-  onError,
-  onGuardar,
-}: {
-  formulas: Formula[];
-  guardando: boolean;
-  onError: (e: string) => void;
-  onGuardar: (precios: Record<string, number>) => void;
-}) {
-  const [precios, setPrecios] = useState<Record<string, string>>(
-    Object.fromEntries(formulas.map((f) => [f.id, String(f.precio ?? 0)]))
-  );
-
-  return (
-    <div className="flex flex-col gap-3">
-      {formulas.map((f) => (
-        <div key={f.id} className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: f.color_acento }} />
-            <span className="font-inter text-sm truncate" style={{ color: "#F5F0E8" }}>{f.nombre}</span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="font-inter text-sm" style={{ color: "#8A8A8A" }}>$</span>
-            <input
-              type="number"
-              min={0}
-              step="1"
-              value={precios[f.id] ?? ""}
-              onChange={(e) => setPrecios((prev) => ({ ...prev, [f.id]: e.target.value }))}
-              className="w-24 rounded-xl px-3 py-2.5 font-inter text-sm outline-none"
-              style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "#F5F0E8" }}
-            />
-          </div>
-        </div>
-      ))}
-      <BotonGuardar
-        guardando={guardando}
-        onClick={() => {
-          const parsed: Record<string, number> = {};
-          for (const f of formulas) {
-            const n = Number(precios[f.id]);
-            if (!Number.isFinite(n) || n < 0) {
-              onError(`El precio de ${f.nombre} no es válido.`);
-              return;
-            }
-            parsed[f.id] = n;
-          }
-          onGuardar(parsed);
-        }}
-      />
     </div>
   );
 }

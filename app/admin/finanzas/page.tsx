@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { adminDb as supabase } from "@/lib/admin-db";
 import { adminWrite } from "@/lib/admin-api";
+import Link from "next/link";
+import { nombreLinea } from "@/lib/catalogo";
 
 type Formula = { id: string; nombre: string; slug: string; color_acento: string; precio: number };
 
@@ -18,6 +20,7 @@ type Pedido = {
   descuento: number;
   formula_id: string;
   precio_unitario: number | null;
+  presentacion_nombre?: string | null;
   clientes: { nombre: string } | null;
   formulas: { nombre: string; color_acento: string; precio: number } | null;
 };
@@ -48,8 +51,6 @@ export default function FinanzasPage() {
   const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
   const [weekOffset, setWeekOffset] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [savingPrecio, setSavingPrecio] = useState<string | null>(null);
-  const [savedPrecio, setSavedPrecio] = useState<string | null>(null);
 
   const { inicio, fin, label } = getWeekRange(weekOffset);
 
@@ -76,15 +77,6 @@ export default function FinanzasPage() {
   }
 
   useEffect(() => { load(); }, [weekOffset]);
-
-  async function updatePrecio(formulaId: string, precio: number) {
-    setSavingPrecio(formulaId);
-    await adminWrite("formulas", "update", { precio }, [{ column: "id", value: formulaId }]);
-    setFormulas((prev) => prev.map((f) => f.id === formulaId ? { ...f, precio } : f));
-    setSavingPrecio(null);
-    setSavedPrecio(formulaId);
-    setTimeout(() => setSavedPrecio(null), 2000);
-  }
 
   async function toggleRegalo(pedidoId: string, actual: boolean) {
     // Marcar o quitar "regalo" devuelve o cobra el saldo; se recarga para reflejarlo.
@@ -186,38 +178,9 @@ export default function FinanzasPage() {
             </Panel>
           )}
 
-          {/* Precios por fórmula */}
-          <Panel title="Precios por botella">
-            <div className="flex flex-col gap-3">
-              {formulas.map((f) => (
-                <div key={f.id} className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full" style={{ backgroundColor: f.color_acento }} />
-                    <span className="font-inter text-sm" style={{ color: "#F5F0E8" }}>{f.nombre}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-inter text-sm" style={{ color: "#555" }}>$</span>
-                    <input
-                      type="number"
-                      defaultValue={f.precio}
-                      min={0}
-                      step={5}
-                      onBlur={(e) => {
-                        const val = parseFloat(e.target.value);
-                        if (!isNaN(val) && val !== f.precio) updatePrecio(f.id, val);
-                      }}
-                      className="w-24 rounded-lg px-3 py-1.5 font-inter text-sm outline-none text-right"
-                      style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "#F5F0E8" }}
-                      onFocus={(e) => (e.currentTarget.style.borderColor = "#4A5E3A")}
-                    />
-                    <span className="font-inter text-xs w-4" style={{ color: "#4A5E3A" }}>
-                      {savingPrecio === f.id ? "…" : savedPrecio === f.id ? "✓" : ""}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Panel>
+          <p className="font-inter text-xs" style={{ color: "#8A8A8A" }}>
+            Los precios se cambian en <Link href="/admin/productos" style={{ color: "#6DBF67" }}>Productos</Link>.
+          </p>
 
           {/* Pedidos de la semana con opciones financieras */}
           {pedidos.length > 0 && (
@@ -257,7 +220,7 @@ function PedidoFinRow({ p, onToggleRegalo, onDescuento }: {
           {p.clientes?.nombre ?? "—"}
         </p>
         <p className="font-inter text-xs" style={{ color: p.formulas?.color_acento ?? "#8A8A8A" }}>
-          {p.formulas?.nombre} ×{p.cantidad} · {new Date(p.dia_entrega + "T12:00:00").toLocaleDateString("es-MX", { weekday: "short", day: "numeric" })}
+          {nombreLinea(p.formulas?.nombre, p.presentacion_nombre)} ×{p.cantidad} · {new Date(p.dia_entrega + "T12:00:00").toLocaleDateString("es-MX", { weekday: "short", day: "numeric" })}
         </p>
       </div>
 

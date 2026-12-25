@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 const PUBLIC_FIELDS = [
   "id", "token", "numero_pedido", "estado", "cantidad", "dia_entrega", "created_at",
   "hora_preparado", "hora_entrega_estimada", "ingredientes_excluidos", "notas",
-  "formulas",
+  "formulas", "presentacion_nombre",
 ];
 
 export async function GET(req: NextRequest) {
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
   const db = serviceClient();
   const { data, error } = await db
     .from("pedidos")
-    .select("*, clientes(nombre), formulas(nombre, slug, color_acento)")
+    .select("*, clientes(nombre), formulas(nombre, slug, color_acento, imagen_url)")
     .eq("token", token)
     .neq("estado", "eliminado");
   if (error) {

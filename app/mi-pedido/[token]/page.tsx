@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { POLL_INTERVAL_MS } from "@/lib/constants";
 import { useConfig } from "@/lib/use-config";
 import { formatDateLabel, formatHora, formatCreatedDate, capitalize, isCutoffPassed } from "@/lib/dates";
+import { nombreLinea } from "@/lib/catalogo";
 
 /* ---------- types ---------- */
 
@@ -20,7 +21,8 @@ interface Pedido {
   ingredientes_excluidos?: string[] | null;
   notas?: string | null;
   clientes: { nombre: string };
-  formulas: { nombre: string; slug: string; color_acento: string };
+  presentacion_nombre?: string | null;
+  formulas: { nombre: string; slug: string; color_acento: string; imagen_url?: string | null };
 }
 
 /* ---------- timeline ---------- */
@@ -236,10 +238,8 @@ const FICHA_DATA: Record<string, {
 };
 
 function getFichaKey(slug: string): string | null {
-  if (slug.includes("verde")) return "verde";
-  if (slug.includes("rojo")) return "rojo";
-  if (slug.includes("tropical")) return "tropical";
-  return null;
+  // Coincidencia exacta: un producto nuevo no debe heredar la ficha nutrimental de otro.
+  return slug in FICHA_DATA ? slug : null;
 }
 
 /* ---------- VNR count-up hook ---------- */
@@ -832,33 +832,20 @@ export default function MiPedidoPage({
       >
         {/* Formula lines (grouped) */}
         {(() => {
-          const bottleMap: Record<string, string> = {
-            "verde-fresco": "/bottle-verde.png",
-            "rojo-vital": "/bottle-rojo.png",
-            "tropical-hydrate": "/bottle-tropical.png",
-          };
-          function getBottle(slug: string): string | null {
-            if (bottleMap[slug]) return bottleMap[slug];
-            for (const [key, val] of Object.entries(bottleMap)) {
-              if (slug.includes(key.split("-")[0])) return val;
-            }
-            return null;
-          }
-
-          const grouped = pedidos.reduce<{ nombre: string; color: string; cantidad: number; slug: string }[]>((acc, ped) => {
-            const name = ped.formulas?.nombre ?? "Formula";
+          const grouped = pedidos.reduce<{ nombre: string; color: string; cantidad: number; imagen: string | null }[]>((acc, ped) => {
+            const name = nombreLinea(ped.formulas?.nombre, ped.presentacion_nombre);
             const existing = acc.find((g) => g.nombre === name);
             if (existing) {
               existing.cantidad += ped.cantidad ?? 1;
             } else {
-              acc.push({ nombre: name, color: ped.formulas?.color_acento ?? "#4A5E3A", cantidad: ped.cantidad ?? 1, slug: ped.formulas?.slug ?? "" });
+              acc.push({ nombre: name, color: ped.formulas?.color_acento ?? "#4A5E3A", cantidad: ped.cantidad ?? 1, imagen: ped.formulas?.imagen_url ?? null });
             }
             return acc;
           }, []);
           const isSingle = grouped.length === 1;
 
           return grouped.map((g, idx) => {
-            const bottleImg = getBottle(g.slug);
+            const bottleImg = g.imagen;
             return (
               <div key={g.nombre} style={{ marginBottom: idx < grouped.length - 1 ? 12 : 6 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 2 }}>
@@ -877,7 +864,7 @@ export default function MiPedidoPage({
                     </span>
                     {(!isSingle || g.cantidad > 1) && (
                       <span className="font-inter" style={{ fontSize: 12, color: "#9A9490" }}>
-                        {g.cantidad} {g.cantidad === 1 ? "botella" : "botellas"}
+                        {g.cantidad} {g.cantidad === 1 ? "pieza" : "piezas"}
                       </span>
                     )}
                   </div>
@@ -900,7 +887,7 @@ export default function MiPedidoPage({
             flexWrap: "wrap",
           }}
         >
-          <span>{pedidos.reduce((s, ped) => s + (ped.cantidad ?? 1), 0)} botella{pedidos.reduce((s, ped) => s + (ped.cantidad ?? 1), 0) !== 1 ? "s" : ""}</span>
+          <span>{pedidos.reduce((s, ped) => s + (ped.cantidad ?? 1), 0)} pieza{pedidos.reduce((s, ped) => s + (ped.cantidad ?? 1), 0) !== 1 ? "s" : ""}</span>
           {p.dia_entrega && (
             <>
               <span style={{ color: "#D4D0C8" }}>·</span>

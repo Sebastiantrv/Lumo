@@ -25,9 +25,11 @@ export default function ComprasPage() {
     // Pedidos de la semana
     const { data: pedidos } = await supabase
       .from("pedidos")
-      .select("formula_id, cantidad")
+      .select("formula_id, cantidad, presentaciones(factor_receta)")
       .gte("dia_entrega", inicio)
-      .lte("dia_entrega", fin);
+      .lte("dia_entrega", fin)
+      .neq("estado", "cancelado")
+      .neq("estado", "eliminado");
 
     if (!pedidos?.length) {
       setItems([]);
@@ -49,7 +51,8 @@ export default function ComprasPage() {
         const ing = r.ingredientes as unknown as { nombre: string; unidad: string };
         const key = ing.nombre;
         if (!totales[key]) totales[key] = { gramos: 0, unidad: ing.unidad };
-        totales[key].gramos += r.gramos * pedido.cantidad;
+        const factor = (pedido.presentaciones as unknown as { factor_receta: number } | null)?.factor_receta ?? 1;
+        totales[key].gramos += r.gramos * pedido.cantidad * Number(factor);
       }
     }
 

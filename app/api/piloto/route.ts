@@ -1,3 +1,4 @@
+import { getCatalogo } from "@/lib/catalogo-server";
 import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase-service";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -84,9 +85,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Failed to save client" }, { status: 500 });
     }
 
-    const { data: formulas } = await supabase.from("formulas").select("precio");
-    const precios = (formulas ?? []).map((f: { precio: number }) => f.precio).filter((p: number) => p > 0);
-    const avgPrecio = precios.length > 0 ? precios.reduce((a: number, b: number) => a + b, 0) / precios.length : 85;
+    // Tres piezas de la presentación principal, en promedio.
+    const catalogo = await getCatalogo().catch(() => []);
+    const precios = catalogo.map((p) => Number(p.presentaciones[0].precio)).filter((p) => p > 0);
+    const avgPrecio = precios.length > 0 ? precios.reduce((a, b) => a + b, 0) / precios.length : 85;
     const welcomeBalance = Math.round(avgPrecio * 3);
 
     await supabase.from("movimientos_balance").insert({

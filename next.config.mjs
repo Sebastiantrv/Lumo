@@ -10,6 +10,7 @@ const nextConfig = {
     return [
       { source: "/formulas", destination: "/#formulas", permanent: true },
       { source: "/proceso", destination: "/#proceso", permanent: true },
+      { source: "/admin/recetas", destination: "/admin/productos", permanent: false },
     ];
   },
 };

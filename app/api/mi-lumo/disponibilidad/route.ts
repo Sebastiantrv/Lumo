@@ -5,7 +5,7 @@ import { serviceClient } from "@/lib/supabase-service";
 
 export const dynamic = "force-dynamic";
 
-/** Botellas ya reservadas por día. Solo totales: nunca de quién son. */
+/** Cupo ya reservado por día, total y por producto. Nunca de quién es. */
 export async function GET(req: NextRequest) {
   const ip = req.headers.get("x-forwarded-for") ?? req.ip ?? "unknown";
   if (!checkRateLimit(`disponibilidad:${ip}`, 60, 60_000)) {
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
   const { data, error } = await serviceClient()
     .from("pedidos")
-    .select("dia_entrega, cantidad")
+    .select("dia_entrega, formula_id, cantidad, cupo_unitario")
     .gte("dia_entrega", hoy)
     .not("estado", "in", "(cancelado,eliminado)");
   if (error) {
@@ -26,6 +26,14 @@ export async function GET(req: NextRequest) {
   }
 
   const porDia: Record<string, number> = {};
-  for (const p of data ?? []) porDia[p.dia_entrega] = (porDia[p.dia_entrega] ?? 0) + p.cantidad;
-  return NextResponse.json({ porDia });
+  const porDiaProducto: Record<string, Record<string, number>> = {};
+  for (const p of data ?? []) {
+    const lugares = p.cantidad * Number(p.cupo_unitario ?? 1);
+    porDia[p.dia_entrega] = (porDia[p.dia_entrega] ?? 0) + lugares;
+    if (p.formula_id) {
+      const dia = (porDiaProducto[p.dia_entrega] ??= {});
+      dia[p.formula_id] = (dia[p.formula_id] ?? 0) + lugares;
+    }
+  }
+  return NextResponse.json({ porDia, porDiaProducto });
 }

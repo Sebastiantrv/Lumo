@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
   // Support both single-formula (legacy) and multi-formula (new)
   const cliente_id = member.clienteId;
   const dia_entrega = body.dia_entrega;
-  const lineas: { formula_id: string; cantidad: number }[] = body.lineas
+  const lineas: { formula_id: string; presentacion_id?: string; cantidad: number }[] = body.lineas
     ?? [{ formula_id: body.formula_id, cantidad: body.cantidad }];
 
   const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
@@ -38,7 +38,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Faltan campos requeridos" }, { status: 400 });
   }
   for (const l of lineas) {
-    if (typeof l?.formula_id !== "string" || !Number.isInteger(l.cantidad) || l.cantidad < 1 || l.cantidad > 100) {
+    if (typeof l?.formula_id !== "string" || !Number.isInteger(l.cantidad) || l.cantidad < 1 || l.cantidad > 100
+      || (l.presentacion_id !== undefined && typeof l.presentacion_id !== "string")) {
       return NextResponse.json({ error: "Fórmula o cantidad inválida" }, { status: 400 });
     }
   }
@@ -51,7 +52,7 @@ export async function POST(req: NextRequest) {
   // Try atomic Postgres function first
   const { data, error } = await supabase.rpc("crear_pedido_atomico", {
     p_cliente_id: cliente_id,
-    p_lineas: lineas.map((l) => ({ formula_id: l.formula_id, cantidad: l.cantidad })),
+    p_lineas: lineas.map((l) => ({ formula_id: l.formula_id, presentacion_id: l.presentacion_id, cantidad: l.cantidad })),
     p_dia_entrega: dia_entrega,
     p_capacidad_check: true,
   });
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
     if (msg.includes("Balance insuficiente")) {
       return NextResponse.json({ error: msg }, { status: 400 });
     }
-    if (msg.includes("llenarse") || msg.includes("quedan")) {
+    if (msg.includes("llenarse") || msg.includes("quedan") || msg.includes("disponible")) {
       return NextResponse.json({ error: msg }, { status: 400 });
     }
     if (msg.includes("no encontrad") || msg.includes("inactivo")) {

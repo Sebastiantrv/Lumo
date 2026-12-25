@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { memberFromRequest } from "@/lib/member-auth";
 import { serviceClient } from "@/lib/supabase-service";
+import { getCatalogo } from "@/lib/catalogo-server";
 
 export const dynamic = "force-dynamic";
 
@@ -29,13 +30,15 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Cliente inactivo" }, { status: 403 });
   }
 
-  const [formulas, recetas, pedidos, movimientos] = await Promise.all([
-    db.from("formulas").select("id, nombre, slug, color_acento, precio").order("nombre"),
-    // Solo nombres de ingredientes: los gramajes no salen del servidor.
-    db.from("recetas").select("formula_id, ingredientes(nombre)"),
+  const catalogo = await getCatalogo().catch((error) => {
+    console.error("[mi-lumo/datos]", error);
+    return null;
+  });
+
+  const [pedidos, movimientos] = await Promise.all([
     db
       .from("pedidos")
-      .select("id, cantidad, estado, dia_entrega, formula_id, token, numero_pedido, created_at, formulas(nombre, color_acento)")
+      .select("id, cantidad, estado, dia_entrega, formula_id, presentacion_id, presentacion_nombre, token, numero_pedido, created_at, formulas(nombre, color_acento)")
       .eq("cliente_id", member.clienteId)
       .order("dia_entrega", { ascending: false }),
     db
@@ -45,9 +48,9 @@ export async function GET(req: NextRequest) {
       .order("created_at", { ascending: false }),
   ]);
 
-  const failed = [formulas, recetas, pedidos, movimientos].find((r) => r.error);
-  if (failed) {
-    console.error("[mi-lumo/datos]", failed.error?.message);
+  const failed = [pedidos, movimientos].find((r) => r.error);
+  if (failed || !catalogo) {
+    console.error("[mi-lumo/datos]", failed?.error?.message ?? "sin catálogo");
     return NextResponse.json({ error: "No pudimos cargar tus datos" }, { status: 500 });
   }
 
@@ -59,8 +62,7 @@ export async function GET(req: NextRequest) {
     : { data: [] as { pedido_token: string }[] };
 
   return NextResponse.json({
-    formulas: formulas.data,
-    recetas: recetas.data,
+    productos: catalogo,
     pedidos: pedidos.data,
     movimientos: movimientos.data,
     feedbackTokens: (feedback.data ?? []).map((f) => f.pedido_token),

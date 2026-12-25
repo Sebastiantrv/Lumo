@@ -5,64 +5,48 @@ import { useState } from "react";
 import Reveal from "./landing/Reveal";
 import SectionMarker from "./landing/SectionMarker";
 import { PLANO, PAD } from "./landing/tokens";
+import type { Producto } from "@/lib/catalogo";
 
 type Product = {
   id: string;
   name: string;
   subtitle: string;
   ingredients: string[][];
+  presentaciones: string;
+  agotado: boolean;
   glassClass: string;
-  bottleImg: string;
-  iconImg: string;
+  bottleImg: string | null;
+  iconImg: string | null;
   icon: React.ReactNode;
   accentColor: string;
-  glowColor: string;
 };
 
-const products: Product[] = [
-  {
-    id: "verde",
-    name: "VERDE FRESCO",
-    subtitle: "Ligero, herbal y cítrico.",
-    ingredients: [
-      ["Pepino", "Apio", "Manzana verde"],
-      ["Limón", "Espinaca", "Jengibre"],
-    ],
-    glassClass: "glass-verde",
-    bottleImg: "/bottle-verde.png",
-    iconImg: "/icon-verde.png",
-    icon: <LeafIcon color="#4A5E3A" />,
-    accentColor: "#4A5E3A",
-    glowColor: "rgba(74, 94, 58, 0.15)",
-  },
-  {
-    id: "rojo",
-    name: "ROJO VITAL",
-    subtitle: "Profundo, fresco y dulce.",
-    ingredients: [
-      ["Betabel", "Zanahoria", "Manzana"],
-      ["Limón", "Jengibre", "Pepino"],
-    ],
-    glassClass: "glass-rojo",
-    bottleImg: "/bottle-rojo.png",
-    iconImg: "/icon-rojo.png",
-    icon: <BeetIcon color="#7A2030" />,
-    accentColor: "#7A2030",
-    glowColor: "rgba(122, 32, 48, 0.15)",
-  },
-  {
-    id: "tropical",
-    name: "TROPICAL HYDRATE",
-    subtitle: "Brillante y refrescante.",
-    ingredients: [["Piña", "Pepino", "Limón", "Jengibre"]],
-    glassClass: "glass-tropical",
-    bottleImg: "/bottle-tropical.png",
-    iconImg: "/icon-tropical.png",
-    icon: <PineappleIcon color="#B8860B" />,
-    accentColor: "#B8860B",
-    glowColor: "rgba(184, 134, 11, 0.15)",
-  },
-];
+/** Ilustraciones propias de las fórmulas originales; las nuevas usan su color. */
+const ARTE: Record<string, { glassClass: string; iconImg: string; Icon: (p: { color: string }) => React.ReactNode }> = {
+  verde: { glassClass: "glass-verde", iconImg: "/icon-verde.png", Icon: LeafIcon },
+  rojo: { glassClass: "glass-rojo", iconImg: "/icon-rojo.png", Icon: BeetIcon },
+  tropical: { glassClass: "glass-tropical", iconImg: "/icon-tropical.png", Icon: PineappleIcon },
+};
+
+function aTarjeta(p: Producto): Product {
+  const arte = ARTE[p.slug];
+  const Icon = arte?.Icon ?? LeafIcon;
+  const lineas: string[][] = [];
+  for (let i = 0; i < p.ingredientes.length; i += 3) lineas.push(p.ingredientes.slice(i, i + 3));
+  return {
+    id: p.id,
+    name: p.nombre.toUpperCase(),
+    subtitle: p.subtitulo ?? "",
+    ingredients: lineas,
+    presentaciones: p.presentaciones.length > 1 ? p.presentaciones.map((x) => x.nombre).join("  ·  ") : "",
+    agotado: p.estado === "agotado",
+    glassClass: arte?.glassClass ?? "",
+    bottleImg: p.imagen_url,
+    iconImg: arte?.iconImg ?? null,
+    icon: <Icon color={p.color_acento} />,
+    accentColor: p.color_acento,
+  };
+}
 
 const SI_ENCONTRARAS = [
   "Ingredientes reales",
@@ -78,7 +62,8 @@ const NO_ENCONTRARAS = [
   "Concentrados",
 ];
 
-export default function FormulasSection() {
+export default function FormulasSection({ productos }: { productos: Producto[] }) {
+  const products = productos.map(aTarjeta);
   return (
     <section
       id="formulas"
@@ -106,7 +91,7 @@ export default function FormulasSection() {
                 marginBottom: "1.5rem",
               }}
             >
-              Tres perfiles. Un mismo estándar.
+              {products.length === 3 ? "Tres perfiles. Un mismo estándar." : "Cada perfil, un mismo estándar."}
             </h2>
             <p className="font-inter" style={{ fontSize: "0.95rem", lineHeight: 1.85, color: "#8A8A8A" }}>
               Cada receta fue diseñada para ofrecer un perfil distinto de sabor, utilizando
@@ -227,7 +212,12 @@ function ProductCard({ product }: { product: Product }) {
   return (
     <article
       className={`rounded-2xl p-6 md:p-9 grid grid-cols-[1fr_auto] lg:grid-cols-1 gap-6 items-center h-full ${product.glassClass}`}
-      style={{ position: "relative", overflow: "hidden" }}
+      style={{
+        position: "relative",
+        overflow: "hidden",
+        // Los productos nuevos no tienen clase propia: se tiñen con su color.
+        ...(product.glassClass ? {} : { background: `${product.accentColor}17`, border: `1px solid ${product.accentColor}38` }),
+      }}
     >
       <div
         className="absolute top-0 left-8 right-8 h-px"
@@ -237,7 +227,7 @@ function ProductCard({ product }: { product: Product }) {
       <div className="flex flex-col gap-5">
         <div className="flex items-center gap-4">
           <div className="w-12 h-12 rounded-full flex-shrink-0 overflow-hidden">
-            {!iconError ? (
+            {product.iconImg && !iconError ? (
               <img src={product.iconImg} alt="" loading="lazy" onError={() => setIconError(true)}
                 style={{ width: "100%", height: "100%", objectFit: "cover" }} />
             ) : (
@@ -271,6 +261,12 @@ function ProductCard({ product }: { product: Product }) {
               {line.join("  ·  ")}
             </p>
           ))}
+          {product.presentaciones && (
+            <p className="font-inter" style={{ fontSize: "0.75rem", color: "#6A6A6A" }}>{product.presentaciones}</p>
+          )}
+          {product.agotado && (
+            <p className="font-inter uppercase" style={{ fontSize: 10, letterSpacing: "0.2em", color: product.accentColor }}>Agotado por ahora</p>
+          )}
         </div>
       </div>
 
@@ -279,9 +275,11 @@ function ProductCard({ product }: { product: Product }) {
         className="relative flex-shrink-0 -my-2 -mr-1 lg:mx-auto lg:my-0"
         style={{ width: "clamp(104px, 30vw, 145px)", aspectRatio: "145 / 231" }}
       >
-        {!imgError ? (
+        {product.bottleImg && !imgError ? (
           <Image
             src={product.bottleImg}
+            // Las fotos subidas ya vienen reducidas y viven fuera del sitio.
+            unoptimized={product.bottleImg.startsWith("http")}
             alt={product.name}
             fill
             loading="lazy"

@@ -7,6 +7,8 @@ import GiftCard, { MENSAJE_REGALO_MAX } from "@/components/GiftCard";
 import { SORPRESA_ID } from "@/lib/constants";
 import { getTipoPedido, formatDateShort } from "@/lib/dates";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
+import SelectorPresentacion from "@/components/admin/SelectorPresentacion";
+import { confirmarCupo } from "@/lib/admin-cupo";
 
 type Cliente = {
   id: string;
@@ -22,7 +24,7 @@ type Cliente = {
   categoria: string | null;
 };
 
-type Formula = { id: string; nombre: string; slug: string; color_acento: string };
+type Formula = { id: string; nombre: string; slug: string; color_acento: string; estado?: string };
 
 type Movimiento = {
   id: string;
@@ -727,6 +729,7 @@ function NuevoPedidoModal({ clienteId, clienteNombre, formulas, balanceDisponibl
   const [ingredientes, setIngredientes] = useState<{ nombre: string }[]>([]); const [preferencia, setPreferencia] = useState("");
   const [saving, setSaving] = useState(false);
   const [esRegalo, setEsRegalo] = useState(false);
+  const [presentacionId, setPresentacionId] = useState("");
 
   useEffect(() => {
     if (formulaId && formulaId !== SORPRESA_ID) {
@@ -738,8 +741,10 @@ function NuevoPedidoModal({ clienteId, clienteNombre, formulas, balanceDisponibl
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault(); setSaving(true);
     let realFormulaId = formulaId; let esSorpresa = false;
-    if (formulaId === SORPRESA_ID) { realFormulaId = formulas[Math.floor(Math.random() * formulas.length)]?.id ?? formulas[0]?.id ?? ""; esSorpresa = true; }
-    const res = await adminWrite("pedidos", "insert", { es_regalo: esRegalo, cliente_id: clienteId, formula_id: realFormulaId, cantidad: parseInt(cantidad), dia_entrega: diaEntrega, notas: notas || null, tipo_pedido: getTipoPedido(diaEntrega), es_sorpresa: esSorpresa, ingredientes_excluidos: excluidos.length > 0 ? excluidos : null, preferencia_sorpresa: preferencia || null });
+    if (formulaId === SORPRESA_ID) { const disponibles = formulas.filter((f) => f.estado === "disponible"); const opciones = disponibles.length ? disponibles : formulas; realFormulaId = opciones[Math.floor(Math.random() * opciones.length)]?.id ?? ""; esSorpresa = true; }
+    const presentacion_id = esSorpresa ? null : presentacionId || null;
+    if (!(await confirmarCupo(diaEntrega, [{ formula_id: realFormulaId, presentacion_id, cantidad: parseInt(cantidad) }]))) { setSaving(false); return; }
+    const res = await adminWrite("pedidos", "insert", { es_regalo: esRegalo, presentacion_id, cliente_id: clienteId, formula_id: realFormulaId, cantidad: parseInt(cantidad), dia_entrega: diaEntrega, notas: notas || null, tipo_pedido: getTipoPedido(diaEntrega), es_sorpresa: esSorpresa, ingredientes_excluidos: excluidos.length > 0 ? excluidos : null, preferencia_sorpresa: preferencia || null });
     if (!res.ok) { setSaving(false); return; }
     onSaved();
   }
@@ -760,6 +765,7 @@ function NuevoPedidoModal({ clienteId, clienteNombre, formulas, balanceDisponibl
             <option value={SORPRESA_ID} style={{ background: "#1a1a1a" }}>Sorpresa</option>
           </select>
         </Field>
+        {formulaId !== SORPRESA_ID && <SelectorPresentacion formulaId={formulaId} value={presentacionId} onChange={setPresentacionId} />}
         {formulaId === SORPRESA_ID && <div className="rounded-xl px-4 py-3" style={{ background: "rgba(184,134,11,0.12)", border: "1px solid rgba(184,134,11,0.25)" }}><p className="font-inter text-xs" style={{ color: "#E6A800" }}>Se asignará una fórmula al azar al guardar.</p></div>}
         {formulaId !== SORPRESA_ID && ingredientes.length > 0 && (
           <div className="flex flex-col gap-2">

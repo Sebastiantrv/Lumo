@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { Producto } from "@/lib/catalogo";
 import Link from "next/link";
 
 /* ── Design tokens for light cream background ── */
@@ -63,6 +64,18 @@ const INGREDIENTES_POR_FORMULA = [
 ];
 
 export default function WaitlistSection() {
+  // Las opciones salen del catálogo; las constantes solo cubren un fallo de red.
+  const [catalogo, setCatalogo] = useState<Producto[]>([]);
+  useEffect(() => {
+    fetch("/api/catalogo").then((r) => r.json()).then((d) => setCatalogo(d.productos ?? [])).catch(() => {});
+  }, []);
+  const opcionesFormula = catalogo.length
+    ? [...catalogo.map((p) => ({ id: p.slug, label: p.nombre, color: p.color_acento })), FORMULAS[FORMULAS.length - 1]]
+    : FORMULAS;
+  const gruposIngredientes = catalogo.length
+    ? catalogo.map((p) => ({ formula: p.nombre, color: p.color_acento, ingredientes: p.ingredientes }))
+    : INGREDIENTES_POR_FORMULA;
+
   const [step, setStep]           = useState(0);
   const [direction, setDirection] = useState<"forward" | "backward">("forward");
   const [animKey, setAnimKey]     = useState(0);
@@ -220,7 +233,7 @@ export default function WaitlistSection() {
             <StepShell label="¿Qué fórmula quieres probar?" onNext={next} onBack={back}>
               {errors.formula && <p className="font-inter text-xs mb-1" style={{ color: T.error }} role="alert">{errors.formula}</p>}
               <div className="flex flex-col gap-3">
-                {FORMULAS.map(f => {
+                {opcionesFormula.map(f => {
                   const sel = data.formula === f.id;
                   return (
                     <button key={f.id}
@@ -279,7 +292,7 @@ export default function WaitlistSection() {
               sublabel="Opcional — toca los que no te gusten."
               onNext={submit} onBack={back} nextLabel={submitting ? "Registrando..." : "Enviar solicitud →"} disabled={submitting}>
               <div className="flex flex-col gap-5">
-                {INGREDIENTES_POR_FORMULA.map((grupo) => (
+                {gruposIngredientes.map((grupo) => (
                   <div key={grupo.formula} className="flex flex-col gap-2.5">
                     <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg self-start"
                       style={{ background: `${grupo.color}14`, border: `1px solid ${grupo.color}35` }}>

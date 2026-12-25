@@ -8,8 +8,11 @@ import { useConfig } from "@/lib/use-config";
 import { todayStr, localStr, formatDateLabel, formatHora, greeting } from "@/lib/dates";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
 import { fmtGramos } from "@/lib/format";
+import { nombreLinea } from "@/lib/catalogo";
 
 type Pedido = {
+  presentacion_nombre?: string | null;
+  presentaciones?: { factor_receta: number } | null;
   id: string;
   cantidad: number;
   estado: string;
@@ -49,7 +52,7 @@ export default function AdminHoy() {
 
   async function load() {
     const [{ data: p }, { data: r }] = await Promise.all([
-      supabase.from("pedidos").select("*, numero_pedido, clientes(nombre, telefono), formulas(nombre, slug, color_acento, precio)").eq("dia_entrega", fecha).order("created_at"),
+      supabase.from("pedidos").select("*, numero_pedido, clientes(nombre, telefono), formulas(nombre, slug, color_acento, precio), presentaciones(factor_receta)").eq("dia_entrega", fecha).order("created_at"),
       supabase.from("recetas").select("formula_id, gramos, ingredientes(nombre, unidad)"),
     ]);
     setPedidos(p ?? []);
@@ -175,8 +178,8 @@ export default function AdminHoy() {
 
   const resumen = pedidosActivos.reduce<Record<string, { nombre: string; color: string; total: number }>>(
     (acc, p) => {
-      const slug = p.formulas?.slug ?? "?";
-      if (!acc[slug]) acc[slug] = { nombre: p.formulas?.nombre ?? slug, color: p.formulas?.color_acento ?? "#888", total: 0 };
+      const slug = `${p.formulas?.slug ?? "?"}|${p.presentacion_nombre ?? ""}`;
+      if (!acc[slug]) acc[slug] = { nombre: nombreLinea(p.formulas?.nombre, p.presentacion_nombre), color: p.formulas?.color_acento ?? "#888", total: 0 };
       acc[slug].total += p.cantidad;
       return acc;
     }, {}
@@ -191,7 +194,7 @@ export default function AdminHoy() {
       const { nombre, unidad } = r.ingredientes;
       if (excluidos.includes(nombre)) continue;
       if (!desglose[nombre]) desglose[nombre] = { gramos: 0, unidad };
-      desglose[nombre].gramos += r.gramos * p.cantidad;
+      desglose[nombre].gramos += r.gramos * p.cantidad * Number(p.presentaciones?.factor_receta ?? 1);
     }
   }
 
@@ -386,7 +389,7 @@ export default function AdminHoy() {
                     {group.pedidos.map((p) => (
                       <div key={p.id}>
                         <p className="font-inter text-xs mt-0.5" style={{ color: p.formulas?.color_acento ?? "#8A8A8A" }}>
-                          {p.formulas?.nombre} x {p.cantidad}
+                          {nombreLinea(p.formulas?.nombre, p.presentacion_nombre)} x {p.cantidad}
                         </p>
                         {p.ingredientes_excluidos && p.ingredientes_excluidos.length > 0 && (
                           <Restriccion texto={`Sin ${p.ingredientes_excluidos.join(", ")}`} />

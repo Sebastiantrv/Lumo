@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 const READABLE_TABLES = new Set([
   "clientes", "pedidos", "movimientos_balance", "ajustes_pedido",
-  "formulas", "recetas", "ingredientes", "feedback", "configuracion",
+  "formulas", "presentaciones", "recetas", "ingredientes", "feedback", "configuracion",
 ]);
 
 /** Proxy de SOLO LECTURA hacia PostgREST para el panel admin. */

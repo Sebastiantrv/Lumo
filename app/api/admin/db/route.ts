@@ -4,7 +4,7 @@ import { isAdmin } from "@/lib/admin-auth";
 
 const ALLOWED_TABLES = [
   "clientes", "pedidos", "movimientos_balance", "ajustes_pedido",
-  "formulas", "recetas", "feedback", "configuracion",
+  "formulas", "presentaciones", "recetas", "ingredientes", "feedback", "configuracion",
 ];
 
 export async function POST(req: NextRequest) {

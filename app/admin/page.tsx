@@ -8,9 +8,12 @@ import { SORPRESA_ID } from "@/lib/constants";
 import { todayStr, addDays, formatDateLabel, greeting, getWeekRange, getTipoPedido, localStr } from "@/lib/dates";
 import { fmtGramos } from "@/lib/format";
 import { LumoConfig, fetchConfig, formatHoraLimite } from "@/lib/config";
+import SelectorPresentacion from "@/components/admin/SelectorPresentacion";
+import { confirmarCupo } from "@/lib/admin-cupo";
+import { nombreLinea } from "@/lib/catalogo";
 
 type ClienteOption = { id: string; nombre: string };
-type FormulaOption = { id: string; nombre: string };
+type FormulaOption = { id: string; nombre: string; estado?: string };
 
 type Ajuste = {
   id: string;
@@ -25,6 +28,8 @@ type Ajuste = {
 };
 
 type Pedido = {
+  presentacion_nombre?: string | null;
+  presentaciones?: { factor_receta: number } | null;
   id: string;
   cantidad: number;
   estado: string;
@@ -57,12 +62,12 @@ export default function AdminInicio() {
 
   async function load() {
     const [hoyRes, semanaRes, clientesRes, recetasRes, clientesListRes, formulasListRes, ajustesRes] = await Promise.all([
-      supabase.from("pedidos").select("*, clientes(nombre), formulas(nombre, slug, color_acento)").eq("dia_entrega", fecha).order("created_at"),
-      supabase.from("pedidos").select("*, clientes(nombre), formulas(nombre, slug, color_acento)").gte("dia_entrega", inicio).lte("dia_entrega", fin).order("dia_entrega"),
+      supabase.from("pedidos").select("*, clientes(nombre), formulas(nombre, slug, color_acento), presentaciones(factor_receta)").eq("dia_entrega", fecha).order("created_at"),
+      supabase.from("pedidos").select("*, clientes(nombre), formulas(nombre, slug, color_acento), presentaciones(factor_receta)").gte("dia_entrega", inicio).lte("dia_entrega", fin).order("dia_entrega"),
       supabase.from("clientes").select("id", { count: "exact", head: true }),
       supabase.from("recetas").select("formula_id, gramos, ingredientes(nombre, unidad)"),
       supabase.from("clientes").select("id, nombre").eq("activo", true).order("nombre"),
-      supabase.from("formulas").select("id, nombre").order("nombre"),
+      supabase.from("formulas").select("id, nombre, estado").order("orden").order("nombre"),
       supabase.from("ajustes_pedido").select("id, pedido_id, adjustment_type, requested_date, credit_validity_days, status, requested_at").eq("status", "pending_review").order("requested_at", { ascending: false }),
     ]);
 
@@ -87,7 +92,7 @@ export default function AdminInicio() {
       for (const r of (recetasRes.data ?? []).filter((r: { formula_id: string }) => r.formula_id === pedido.formula_id)) {
         const ing = r.ingredientes as unknown as { nombre: string; unidad: string };
         if (!totales[ing.nombre]) totales[ing.nombre] = { gramos: 0, unidad: ing.unidad };
-        totales[ing.nombre].gramos += r.gramos * pedido.cantidad;
+        totales[ing.nombre].gramos += r.gramos * pedido.cantidad * Number(pedido.presentaciones?.factor_receta ?? 1);
       }
     }
     setCompras(Object.entries(totales).map(([ingrediente, v]) => ({ ingrediente, ...v })).sort((a, b) => b.gramos - a.gramos));
@@ -103,8 +108,8 @@ export default function AdminInicio() {
   const botellasSemana = pedidosSemana.reduce((s, p) => s + p.cantidad, 0);
 
   const resumenHoy = pedidosHoy.reduce<Record<string, { nombre: string; color: string; total: number }>>((acc, p) => {
-    const slug = p.formulas?.slug ?? "?";
-    if (!acc[slug]) acc[slug] = { nombre: p.formulas?.nombre ?? slug, color: p.formulas?.color_acento ?? "#888", total: 0 };
+    const slug = `${p.formulas?.slug ?? "?"}|${p.presentacion_nombre ?? ""}`;
+    if (!acc[slug]) acc[slug] = { nombre: nombreLinea(p.formulas?.nombre, p.presentacion_nombre), color: p.formulas?.color_acento ?? "#888", total: 0 };
     acc[slug].total += p.cantidad;
     return acc;
   }, {});
@@ -304,8 +309,8 @@ export default function AdminInicio() {
             <Empty texto="Sin pedidos esta semana" />
           ) : (() => {
             const agrupado = pedidosSemana.reduce<Record<string, { nombre: string; color: string; total: number }>>((acc, p) => {
-              const slug = p.formulas?.slug ?? "?";
-              if (!acc[slug]) acc[slug] = { nombre: p.formulas?.nombre ?? slug, color: p.formulas?.color_acento ?? "#888", total: 0 };
+              const slug = `${p.formulas?.slug ?? "?"}|${p.presentacion_nombre ?? ""}`;
+              if (!acc[slug]) acc[slug] = { nombre: nombreLinea(p.formulas?.nombre, p.presentacion_nombre), color: p.formulas?.color_acento ?? "#888", total: 0 };
               acc[slug].total += p.cantidad;
               return acc;
             }, {});
@@ -358,7 +363,7 @@ export default function AdminInicio() {
             </button>
             <QuickAction href="/admin/clientes" label="Nuevo miembro" color="#7A2030" />
             <QuickAction href="/admin/compras" label="Lista de compras" color="#B8860B" />
-            <QuickAction href="/admin/recetas" label="Editar recetas" color="#8A8A8A" />
+            <QuickAction href="/admin/productos" label="Editar productos" color="#8A8A8A" />
           </div>
         </Panel>
       </div>
@@ -520,6 +525,7 @@ function PageLoader() {
 
 type LineaFormula = {
   formulaId: string;
+  presentacionId?: string;
   cantidad: string;
   excluidos: string[];
   ingredientes: { nombre: string }[];
@@ -575,11 +581,14 @@ function NuevoPedidoModal({ clientes, formulas, onClose, onSaved }: {
       let realFormulaId = linea.formulaId;
       let esSorpresa = false;
       if (linea.formulaId === SORPRESA_ID) {
-        realFormulaId = formulas[Math.floor(Math.random() * formulas.length)]?.id ?? formulas[0]?.id ?? "";
+        const disponibles = formulas.filter((f) => f.estado === "disponible");
+        const opciones = disponibles.length ? disponibles : formulas;
+        realFormulaId = opciones[Math.floor(Math.random() * opciones.length)]?.id ?? "";
         esSorpresa = true;
       }
       return {
         cliente_id: clienteId, formula_id: realFormulaId, cantidad: parseInt(linea.cantidad),
+        presentacion_id: esSorpresa ? null : linea.presentacionId || null,
         dia_entrega: diaEntrega, notas: notas || null, tipo_pedido: getTipoPedido(diaEntrega),
         es_sorpresa: esSorpresa, ingredientes_excluidos: linea.excluidos.length > 0 ? linea.excluidos : null,
         preferencia_sorpresa: preferencia || null,
@@ -587,6 +596,8 @@ function NuevoPedidoModal({ clientes, formulas, onClose, onSaved }: {
         es_regalo: esRegalo,
       };
     });
+
+    if (!(await confirmarCupo(diaEntrega, rows))) { setSaving(false); return; }
 
     // Un solo envío: si el saldo no alcanza, no se crea ninguna línea.
     const res = await adminWrite("pedidos", "insert", rows);
@@ -654,6 +665,13 @@ function NuevoPedidoModal({ clientes, formulas, onClose, onSaved }: {
                     </button>
                   )}
                 </div>
+
+                {linea.formulaId !== SORPRESA_ID && (
+                  <div className="mb-3">
+                    <SelectorPresentacion formulaId={linea.formulaId} value={linea.presentacionId ?? ""}
+                      onChange={(id) => updateLinea(idx, { presentacionId: id })} />
+                  </div>
+                )}
 
                 {/* Cantidad inline */}
                 <div className="flex items-center gap-2">

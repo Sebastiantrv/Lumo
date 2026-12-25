@@ -11,6 +11,10 @@ import FaqSection from "@/components/landing/FaqSection";
 import CierreSection from "@/components/landing/CierreSection";
 import ScrollProgress from "@/components/landing/ScrollProgress";
 import Footer from "@/components/Footer";
+import { getCatalogo } from "@/lib/catalogo-server";
+
+// Los productos salen de la base: la portada se arma en cada visita.
+export const dynamic = "force-dynamic";
 
 /**
  * Chapters alternate planes so every boundary is felt, not just read.
@@ -27,7 +31,12 @@ import Footer from "@/components/Footer";
  *   06 preguntas base    ← deliberately the quietest
  *      cierre    deep
  */
-export default function Home() {
+export default async function Home() {
+  const productos = await getCatalogo().catch((error) => {
+    console.error("[portada]", error);
+    return [];
+  });
+
   return (
     <main>
       <header>
@@ -46,7 +55,7 @@ export default function Home() {
       <ProcesoTimeline />
 
       <IngredientesBand />
-      <FormulasSection />
+      <FormulasSection productos={productos} />
 
       <EditorialBreak tone="base">El cuidado no termina cuando cerramos la botella.</EditorialBreak>
 

@@ -5,8 +5,10 @@ import { adminDb as supabase } from "@/lib/admin-db";
 import { adminWrite } from "@/lib/admin-api";
 import { localStr, getWeekDays, formatDateShort } from "@/lib/dates";
 import { useConfig } from "@/lib/use-config";
+import { nombreLinea } from "@/lib/catalogo";
 
 type Pedido = {
+  presentacion_nombre?: string | null;
   id: string;
   cantidad: number;
   estado: string;
@@ -300,7 +302,7 @@ function PedidoRow({
             </div>
             {group.map((p) => (
               <p key={p.id} className="font-inter text-xs mt-0.5" style={{ color: p.formulas?.color_acento ?? "#8A8A8A" }}>
-                {p.formulas?.nombre} × {p.cantidad}
+                {nombreLinea(p.formulas?.nombre, p.presentacion_nombre)} × {p.cantidad}
                 {p.ingredientes_excluidos && p.ingredientes_excluidos.length > 0 && (
                   <span style={{ color: "#E05070" }}> · Sin: {p.ingredientes_excluidos.join(", ")}</span>
                 )}
