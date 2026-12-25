@@ -6,6 +6,8 @@ import { adminWrite } from "@/lib/admin-api";
 import { localStr, getWeekDays, formatDateShort } from "@/lib/dates";
 import { useConfig } from "@/lib/use-config";
 import { nombreLinea } from "@/lib/catalogo";
+import CancelarPedido, { type AccionPedido } from "@/components/admin/CancelarPedido";
+import EditarPedido from "@/components/admin/EditarPedido";
 
 type Pedido = {
   presentacion_nombre?: string | null;
@@ -37,6 +39,8 @@ export default function SemanaPage() {
   const [loading, setLoading] = useState(true);
   const [aplazarPickerFor, setAplazarPickerFor] = useState<string | null>(null);
   const [moverPickerFor, setMoverPickerFor] = useState<string | null>(null);
+  const [accion, setAccion] = useState<AccionPedido | null>(null);
+  const [editar, setEditar] = useState<string | null>(null);
 
   const days = getWeekDays(weekOffset);
   const monday = days[0];
@@ -103,16 +107,12 @@ export default function SemanaPage() {
     await load(true);
   }
 
-  async function cancelarPedido(ids: string[]) {
-    if (!confirm("¿Cancelar este pedido? Si aún no se preparó, se devuelve el saldo cobrado.")) return;
-    await Promise.all(ids.map((id) => adminWrite("pedidos", "update", { estado: "cancelado" }, [{ column: "id", value: id }])));
-    await load(true);
+  function cancelarPedido(ids: string[]) {
+    setAccion({ ids, accion: "cancelar" });
   }
 
-  async function eliminarPedido(ids: string[]) {
-    if (!confirm("¿Eliminar este pedido? El cliente ya no lo verá, pero se conservará en admin.")) return;
-    await Promise.all(ids.map((id) => adminWrite("pedidos", "update", { estado: "eliminado" }, [{ column: "id", value: id }])));
-    await load(true);
+  function eliminarPedido(ids: string[]) {
+    setAccion({ ids, accion: "eliminar" });
   }
 
   function groupByToken(list: Pedido[]) {
@@ -212,6 +212,7 @@ export default function SemanaPage() {
                           onAvanzarEstado={(hora, target) => avanzarEstado(ids, group[0].estado, hora, target)}
                           onCancelar={() => cancelarPedido(ids)}
                           onEliminar={() => eliminarPedido(ids)}
+                          onEditar={setEditar}
                           showAplazarPicker={aplazarPickerFor === groupKey}
                           onOpenAplazar={() => setAplazarPickerFor(groupKey)}
                           onCloseAplazar={() => setAplazarPickerFor(null)}
@@ -228,12 +229,14 @@ export default function SemanaPage() {
           })}
         </div>
       )}
+      {accion && <CancelarPedido {...accion} onClose={() => setAccion(null)} onDone={() => load(true)} />}
+      {editar && <EditarPedido id={editar} onClose={() => setEditar(null)} onDone={() => load(true)} />}
     </div>
   );
 }
 
 function PedidoRow({
-  group, formulas, onSetExtra, onAplazar, onMoverFecha, onCambiarFormula, onAvanzarEstado, onCancelar, onEliminar, showAplazarPicker, onOpenAplazar, onCloseAplazar, showMoverPicker, onOpenMover, onCloseMover,
+  group, formulas, onSetExtra, onAplazar, onMoverFecha, onCambiarFormula, onAvanzarEstado, onCancelar, onEliminar, onEditar, showAplazarPicker, onOpenAplazar, onCloseAplazar, showMoverPicker, onOpenMover, onCloseMover,
 }: {
   group: Pedido[];
   formulas: Formula[];
@@ -243,6 +246,7 @@ function PedidoRow({
   onCambiarFormula: (id: string, formulaId: string) => void;
   onAvanzarEstado: (hora?: string, targetEstado?: string) => void;
   onCancelar: () => void;
+  onEditar: (id: string) => void;
   onEliminar: () => void;
   showAplazarPicker: boolean;
   onOpenAplazar: () => void;
@@ -307,6 +311,9 @@ function PedidoRow({
                   <span style={{ color: "#E05070" }}> · Sin: {p.ingredientes_excluidos.join(", ")}</span>
                 )}
                 {p.notas ? ` · ${p.notas}` : ""}
+                {["pendiente", "confirmado", "preparado"].includes(p.estado) && (
+                  <button onClick={() => onEditar(p.id)} className="ml-2 underline" style={{ color: "#8A8A8A" }}>Editar</button>
+                )}
               </p>
             ))}
             {first.preferencia_sorpresa && (

@@ -10,6 +10,10 @@ import { todayStr } from "@/lib/dates";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
 import Navbar from "@/components/Navbar";
 import GiftPopup from "@/components/GiftPopup";
+import AvisoCancelacion from "@/components/AvisoCancelacion";
+import { resumenCancelacion, textoCancelacion } from "@/lib/cancelacion";
+import { entregaAbierta, formatDateLabel } from "@/lib/dates";
+import { formatHoraLimite } from "@/lib/config";
 import { nombreLinea, type Producto } from "@/lib/catalogo";
 
 /* ── Types ── */
@@ -36,6 +40,8 @@ type Pedido = {
   formula_id: string;
   presentacion_id: string | null;
   presentacion_nombre: string | null;
+  cancelado_mensaje?: string | null;
+  aviso_cancelacion?: boolean;
   token: string | null;
   numero_pedido: number | null;
   created_at: string;
@@ -161,6 +167,14 @@ function LoginScreen({ onLogin, notice }: { onLogin: (m: Miembro, token: string)
   const [telefono, setTelefono] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [pideClave, setPideClave] = useState(false);
+  const [clave, setClave] = useState("");
+  const { config } = useConfig();
+
+  /** Huella de este navegador, por código de miembro. */
+  const dispositivos = (): Record<string, string> => {
+    try { return JSON.parse(localStorage.getItem("lumo_dispositivos") ?? "{}"); } catch { return {}; }
+  };
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -171,7 +185,7 @@ function LoginScreen({ onLogin, notice }: { onLogin: (m: Miembro, token: string)
       const res = await fetch("/api/mi-lumo/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ codigo, telefono }),
+        body: JSON.stringify({ codigo, telefono, clave: clave || undefined, dispositivo: dispositivos()[codigo] }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -179,6 +193,12 @@ function LoginScreen({ onLogin, notice }: { onLogin: (m: Miembro, token: string)
         setSubmitting(false);
         return;
       }
+      if (data.requiere_clave) {
+        setPideClave(true);
+        setSubmitting(false);
+        return;
+      }
+      localStorage.setItem("lumo_dispositivos", JSON.stringify({ ...dispositivos(), [codigo]: data.dispositivo }));
       onLogin(data.miembro, data.session_token);
     } catch {
       setError("No pudimos conectar. Intenta de nuevo en unos segundos.");
@@ -246,6 +266,25 @@ function LoginScreen({ onLogin, notice }: { onLogin: (m: Miembro, token: string)
                 style={{ background: "#fff", border: "1px solid rgba(74,94,58,0.15)", color: "#2D2D2D", fontSize: "16px" }}
               />
             </div>
+
+            {pideClave && (
+              <div style={{ animation: "lumoFadeUp 0.4s ease both" }}>
+                <label htmlFor="clave" className="font-inter text-xs mb-1.5 block" style={{ color: "#6B6B5E", letterSpacing: "0.06em" }}>
+                  Clave de activación
+                </label>
+                <input id="clave" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={clave}
+                  onChange={(e) => setClave(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6 dígitos"
+                  className="w-full rounded-xl py-3.5 px-4 font-inter outline-none tracking-[0.3em]"
+                  style={{ background: "#fff", border: "1px solid rgba(74,94,58,0.15)", color: "#2D2D2D", fontSize: "16px" }} />
+                <p className="font-inter text-xs mt-2" style={{ color: "#8A8A7A" }}>
+                  Es la primera vez en este dispositivo.{" "}
+                  <a href={`https://wa.me/${config.whatsappLumo}?text=${encodeURIComponent("Hola LUMO, necesito mi clave para entrar a Mi LUMO.")}`}
+                    target="_blank" rel="noopener noreferrer" style={{ color: VERDE, textDecoration: "underline" }}>
+                    Pídela por WhatsApp
+                  </a>
+                </p>
+              </div>
+            )}
 
             {error && (
               <p className="font-inter text-xs text-center py-2" style={{ color: ROJO, animation: "lumoShake 0.4s ease" }}>
@@ -375,6 +414,22 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
       body: JSON.stringify({ id: regaloId }),
     }).catch(() => {});
   }, [regaloId]);
+
+  // Un aviso por pedido cancelado que aún no ha visto; van después de los regalos.
+  const conAviso = pedidos.find((p) => p.aviso_cancelacion);
+  const grupoAviso = conAviso ? pedidos.filter((p) => p.aviso_cancelacion && (p.token ?? p.id) === (conAviso.token ?? conAviso.id)) : [];
+  const idsAviso = grupoAviso.map((p) => p.id).join(",");
+  const cerrarAviso = useCallback(() => {
+    const ids = idsAviso.split(",").filter(Boolean);
+    if (!ids.length) return;
+    setPedidos((prev) => prev.map((p) => (ids.includes(p.id) ? { ...p, aviso_cancelacion: false } : p)));
+    memberFetch("/api/mi-lumo/aviso-visto", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    }).catch(() => {});
+  }, [idsAviso]);
+  const { config: ajustes } = useConfig();
 
   const hoy = todayStr();
   const hace3Dias = (() => { const d = new Date(); d.setDate(d.getDate() - 3); return d.toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" }); })();
@@ -746,6 +801,17 @@ function Dashboard({ miembro, onLogout }: { miembro: Miembro; onLogout: () => vo
       {regalo && !showReserva && !showRecarga && (
         <GiftPopup key={regalo.id} monto={Number(regalo.monto)} mensaje={regalo.mensaje} onClose={cerrarRegalo} />
       )}
+      {!regalo && conAviso && !showReserva && !showRecarga && (
+        <AvisoCancelacion
+          key={idsAviso}
+          dia={formatDateLabel(conAviso.dia_entrega)}
+          detalle={grupoAviso.map((p) => `${p.cantidad}x ${nombreLinea(p.formulas?.nombre, p.presentacion_nombre)}`)}
+          dinero={textoCancelacion(resumenCancelacion(movimientos, grupoAviso.map((p) => p.id)))}
+          mensaje={conAviso.cancelado_mensaje ?? null}
+          whatsapp={ajustes.whatsappLumo}
+          onClose={cerrarAviso}
+        />
+      )}
 
       {/* Añadir Balance — solicitud por WhatsApp */}
       {showRecarga && (
@@ -1020,6 +1086,7 @@ function ReservaFlow({
   const [capacidadDiaria, setCapacidadDiaria] = useState<number | null>(null);
   const [whatsappLumo, setWhatsappLumo] = useState(CONFIG_DEFAULTS.whatsappLumo);
   const [diasActivos, setDiasActivos] = useState<number[] | undefined>(undefined);
+  const { config: reglas } = useConfig();
   const [pedidosPorDia, setPedidosPorDia] = useState<Record<string, number>>({});
   const [porDiaProducto, setPorDiaProducto] = useState<Record<string, Record<string, number>>>({});
 
@@ -1045,7 +1112,10 @@ function ReservaFlow({
   };
   const total = lineas.reduce((s, l) => s + Number(detalle(l).pres?.precio ?? 0) * l.cantidad, 0);
   const alcanza = balance >= total;
-  const deliveryDays = getNextDeliveryDays(diasActivos);
+  const deliveryDays = getNextDeliveryDays(diasActivos).map((d) => {
+    const cerrado = d.disponible && !entregaAbierta(d.value, reglas.diasEntrega, reglas.horaLimiteCambios);
+    return { ...d, cerrado, disponible: d.disponible && !cerrado };
+  });
   const totalBotellas = lineas.reduce((s, l) => s + l.cantidad, 0);
   const lugares = (lista: ReservaLinea[]) => lista.reduce((s, l) => s + Number(detalle(l).pres?.cupo ?? 1) * l.cantidad, 0);
 
@@ -1350,6 +1420,9 @@ function ReservaFlow({
             )}
 
             {/* Dates */}
+            <p className="font-inter text-xs mb-3" style={{ color: "#8A8A7A" }}>
+              Las reservas cierran a las {formatHoraLimite(reglas.horaLimiteCambios)} del día anterior.
+            </p>
             <div className="flex flex-col gap-2.5">
               {deliveryDays.map((d, i) => {
                 const noDisponible = d.disponible === false;
@@ -1389,7 +1462,7 @@ function ReservaFlow({
                         color: noDisponible ? "#B0B0A0" : isCompleto ? ROJO : avail === "pocos" ? TROPICAL : VERDE,
                       }}
                     >
-                      {noDisponible ? "No disponible" : isCompleto ? "Completo" : avail === "pocos" ? "Últimos lugares" : "Disponible"}
+                      {d.cerrado ? "Cerrado" : noDisponible ? "No disponible" : isCompleto ? "Completo" : avail === "pocos" ? "Últimos lugares" : "Disponible"}
                     </span>
                   </button>
                 );
@@ -2398,7 +2471,11 @@ function HistorialTab({ pedidos, movimientos, feedbackTokens, onRepetir }: { ped
               )}
               {p.estado === "cancelado" && (
                 <div className="mt-2.5 pt-2.5" style={{ borderTop: "1px solid rgba(0,0,0,0.04)" }}>
-                  <span className="font-inter text-xs" style={{ color: ROJO }}>Cancelado</span>
+                  <p className="font-inter text-xs" style={{ color: ROJO }}>Cancelado</p>
+                  <p className="font-inter text-xs mt-1" style={{ color: "#8A8A7A" }}>
+                    {textoCancelacion(resumenCancelacion(movimientos, pedidos.filter((x) => (x.token ?? x.id) === (p.token ?? p.id)).map((x) => x.id)))}
+                    {p.cancelado_mensaje ? ` · ${p.cancelado_mensaje}` : ""}
+                  </p>
                 </div>
               )}
             </Link>

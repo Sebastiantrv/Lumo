@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   if (!checkRateLimit(`regalo-visto:${ip}`, 30, 60_000)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
-  const member = memberFromRequest(req);
+  const member = await memberFromRequest(req);
   if (!member) {
     return NextResponse.json({ error: "Sesión inválida o expirada" }, { status: 401 });
   }

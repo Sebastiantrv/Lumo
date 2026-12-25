@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   if (!checkRateLimit(`datos:${ip}`, 60, 60_000)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
-  const member = memberFromRequest(req);
+  const member = await memberFromRequest(req);
   if (!member) {
     return NextResponse.json({ error: "Sesión inválida o expirada" }, { status: 401 });
   }
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
   const [pedidos, movimientos] = await Promise.all([
     db
       .from("pedidos")
-      .select("id, cantidad, estado, dia_entrega, formula_id, presentacion_id, presentacion_nombre, token, numero_pedido, created_at, formulas(nombre, color_acento)")
+      .select("id, cantidad, estado, dia_entrega, formula_id, presentacion_id, presentacion_nombre, token, numero_pedido, created_at, cancelado_mensaje, aviso_cancelacion, formulas(nombre, color_acento)")
       .eq("cliente_id", member.clienteId)
       .order("dia_entrega", { ascending: false }),
     db

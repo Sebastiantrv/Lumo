@@ -9,6 +9,7 @@ import { getTipoPedido, formatDateShort } from "@/lib/dates";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
 import SelectorPresentacion from "@/components/admin/SelectorPresentacion";
 import { confirmarCupo } from "@/lib/admin-cupo";
+import { AccesoMiembro, AnularRecarga, Reembolso } from "@/components/admin/SaldoYAcceso";
 
 type Cliente = {
   id: string;
@@ -22,6 +23,7 @@ type Cliente = {
   activo: boolean;
   created_at: string;
   categoria: string | null;
+  bloqueado_hasta?: string | null;
 };
 
 type Formula = { id: string; nombre: string; slug: string; color_acento: string; estado?: string };
@@ -33,6 +35,8 @@ type Movimiento = {
   monto: number;
   descripcion: string;
   referencia_pedido: string | null;
+  origen?: string | null;
+  anula_id?: string | null;
   created_at: string;
 };
 
@@ -442,10 +446,13 @@ function FichaMiembro({ cliente, stats, movimientos, balance, onClose, onEditar,
               <p className="font-inter text-xs uppercase tracking-widest" style={{ color: balance > 0 ? "#B8860B" : "#555" }}>Balance LUMO</p>
               <span className="font-cormorant text-lg font-medium ml-1" style={{ color: balance > 0 ? "#E6A800" : "#555" }}>${balance}</span>
             </div>
+            <div className="flex items-center gap-2">
+            <Reembolso clienteId={cliente.id} movimientos={movimientos} onDone={onReload} />
             <button onClick={onRecarga} className="font-inter text-xs px-2.5 py-1 rounded-lg inline-flex items-center gap-1"
               style={{ background: "rgba(184,134,11,0.1)", color: "#E6A800", border: "1px solid rgba(184,134,11,0.2)" }}>
               <DropIcon size={10} color="#E6A800" />Recarga
             </button>
+            </div>
           </div>
           {movimientos.length === 0 ? (
             <p className="font-inter text-xs" style={{ color: "#444" }}>Sin movimientos</p>
@@ -461,7 +468,10 @@ function FichaMiembro({ cliente, stats, movimientos, balance, onClose, onEditar,
                       <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: isPositive ? "#4A5E3A" : "rgba(255,255,255,0.15)" }} />
                       <div className="min-w-0">
                         <p className="font-inter text-xs truncate" style={{ color: "#ccc" }}>{m.descripcion}</p>
-                        <p className="font-inter text-xs" style={{ color: "#444" }}>{fechaStr}</p>
+                        <p className="font-inter text-xs flex items-center gap-2" style={{ color: "#444" }}>
+                          {fechaStr}
+                          <AnularRecarga clienteId={cliente.id} movimiento={m} movimientos={movimientos} onDone={onReload} />
+                        </p>
                       </div>
                     </div>
                     <span className="font-inter text-xs font-medium shrink-0 ml-2" style={{ color: isPositive ? "#4A5E3A" : "#8A8A8A" }}>
@@ -473,6 +483,8 @@ function FichaMiembro({ cliente, stats, movimientos, balance, onClose, onEditar,
             </div>
           )}
         </div>
+
+        <AccesoMiembro cliente={cliente} onDone={onReload} />
 
         <div className="px-6 pb-6 pt-2 flex items-center gap-2 flex-wrap" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}>
           {cliente.activo && <button onClick={onPedido} className="rounded-lg px-4 py-2 font-inter text-xs font-medium" style={{ background: "rgba(74,94,58,0.2)", color: "#6DBF67", border: "1px solid rgba(74,94,58,0.3)" }}>+ Nuevo pedido</button>}

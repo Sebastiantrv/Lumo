@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
   if (!checkRateLimit(`disponibilidad:${ip}`, 60, 60_000)) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
-  if (!memberFromRequest(req)) {
+  if (!(await memberFromRequest(req))) {
     return NextResponse.json({ error: "Sesión inválida o expirada" }, { status: 401 });
   }
 

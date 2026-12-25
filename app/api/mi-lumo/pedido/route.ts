@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { serviceClient } from "@/lib/supabase-service";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { memberFromRequest } from "@/lib/member-auth";
+import { fetchConfig, formatHoraLimite } from "@/lib/config";
+import { entregaAbierta } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +14,7 @@ export async function POST(req: NextRequest) {
   }
 
   // El dueño del pedido sale del token firmado. Cualquier cliente_id del body se ignora.
-  const member = memberFromRequest(req);
+  const member = await memberFromRequest(req);
   if (!member) {
     return NextResponse.json({ error: "Tu sesión expiró. Ingresa nuevamente." }, { status: 401 });
   }
@@ -47,6 +49,14 @@ export async function POST(req: NextRequest) {
   const { data: miembro } = await supabase.from("clientes").select("activo").eq("id", cliente_id).maybeSingle();
   if (!miembro?.activo) {
     return NextResponse.json({ error: "Miembro no encontrado o inactivo" }, { status: 403 });
+  }
+
+  const config = await fetchConfig();
+  if (!entregaAbierta(dia_entrega, config.diasEntrega, config.horaLimiteCambios)) {
+    return NextResponse.json(
+      { error: `Ese día ya no está disponible. Las reservas cierran a las ${formatHoraLimite(config.horaLimiteCambios)} del día anterior.` },
+      { status: 400 }
+    );
   }
 
   // Try atomic Postgres function first

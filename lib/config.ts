@@ -25,6 +25,8 @@ export type LumoConfig = {
   rangosEntrega: string[];
   /** WhatsApp de contacto de LUMO, solo dígitos. */
   whatsappLumo: string;
+  /** Pedir clave de activación en dispositivos nuevos. */
+  segundoPaso: boolean;
 };
 
 export const CONFIG_DEFAULTS: LumoConfig = {
@@ -36,6 +38,7 @@ export const CONFIG_DEFAULTS: LumoConfig = {
   horaLimiteCambios: 20,
   rangosEntrega: [...DELIVERY_RANGES],
   whatsappLumo: LUMO_WHATSAPP,
+  segundoPaso: false,
 };
 
 /** Claves tal como viven en la tabla. */
@@ -45,6 +48,7 @@ export const CONFIG_KEYS = {
   horaLimiteCambios: "hora_limite_cambios",
   rangosEntrega: "rangos_entrega",
   whatsappLumo: "whatsapp_lumo",
+  segundoPaso: "acceso_segundo_paso",
 } as const;
 
 /**
@@ -75,6 +79,8 @@ export function parseConfig(rows: { clave: string; valor: string | null }[]): Lu
 
   const whatsapp = (raw.get(CONFIG_KEYS.whatsappLumo) ?? "").replace(/\D/g, "");
   if (whatsapp.length >= 10) config.whatsappLumo = whatsapp;
+
+  config.segundoPaso = raw.get(CONFIG_KEYS.segundoPaso) === "si";
 
   return config;
 }

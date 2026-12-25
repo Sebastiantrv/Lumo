@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { serviceClient } from "@/lib/supabase-service";
+import { resumenCancelacion, textoCancelacion } from "@/lib/cancelacion";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 const PUBLIC_FIELDS = [
   "id", "token", "numero_pedido", "estado", "cantidad", "dia_entrega", "created_at",
   "hora_preparado", "hora_entrega_estimada", "ingredientes_excluidos", "notas",
-  "formulas", "presentacion_nombre",
+  "formulas", "presentacion_nombre", "cancelado_mensaje",
 ];
 
 export async function GET(req: NextRequest) {
@@ -47,5 +48,14 @@ export async function GET(req: NextRequest) {
     return limpio;
   });
 
-  return NextResponse.json({ pedidos, hasFeedback: !!feedback?.length });
+  // Qué pasó con el saldo, para que el miembro lo vea en su enlace.
+  const cancelados = data.filter((p) => p.estado === "cancelado").map((p) => p.id as string);
+  let saldo: string | null = null;
+  if (cancelados.length) {
+    const { data: movs } = await db.from("movimientos_balance")
+      .select("monto, descripcion, referencia_pedido").in("referencia_pedido", cancelados);
+    saldo = textoCancelacion(resumenCancelacion(movs ?? [], cancelados));
+  }
+
+  return NextResponse.json({ pedidos, hasFeedback: !!feedback?.length, saldo });
 }

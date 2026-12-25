@@ -9,6 +9,8 @@ import { todayStr, localStr, formatDateLabel, formatHora, greeting } from "@/lib
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
 import { fmtGramos } from "@/lib/format";
 import { nombreLinea } from "@/lib/catalogo";
+import CancelarPedido, { type AccionPedido } from "@/components/admin/CancelarPedido";
+import EditarPedido from "@/components/admin/EditarPedido";
 
 type Pedido = {
   presentacion_nombre?: string | null;
@@ -44,6 +46,8 @@ export default function AdminHoy() {
   const [recetas, setRecetas] = useState<Receta[]>([]);
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState<string | null>(null);
+  const [accion, setAccion] = useState<AccionPedido | null>(null);
+  const [editar, setEditar] = useState<string | null>(null);
   const [showDeliveryPicker, setShowDeliveryPicker] = useState<string | null>(null);
   const [showMoverPicker, setShowMoverPicker] = useState<string | null>(null);
 
@@ -108,31 +112,12 @@ export default function AdminHoy() {
     setUpdating(null);
   }
 
-  async function cancelarGroup(ids: string[]) {
-    const grupo = pedidos.filter((p) => ids.includes(p.id));
-    // Solo se acredita balance automáticamente si ningún pedido del grupo ya
-    // se preparó — a partir de ahí el ingrediente ya se usó y el ajuste debe
-    // hacerse a mano.
-    const puedeAcreditar =
-      grupo.length > 0 && grupo.every((p) => p.estado === "pendiente" || p.estado === "confirmado");
-    const mensaje = puedeAcreditar
-      ? "¿Cancelar este pedido? Se devolverá a su Balance LUMO lo que se le cobró."
-      : "¿Cancelar este pedido? Ya fue preparado, así que no se devuelve balance.";
-    if (!confirm(mensaje)) return;
-
-    setUpdating(ids[0]);
-    await Promise.all(ids.map((id) => adminWrite("pedidos", "update", { estado: "cancelado" }, [{ column: "id", value: id }])));
-
-    await load();
-    setUpdating(null);
+  function cancelarGroup(ids: string[]) {
+    setAccion({ ids, accion: "cancelar" });
   }
 
-  async function eliminarGroup(ids: string[]) {
-    if (!confirm("¿Eliminar este pedido? El cliente ya no lo verá, pero se conservará en admin.")) return;
-    setUpdating(ids[0]);
-    await Promise.all(ids.map((id) => adminWrite("pedidos", "update", { estado: "eliminado" }, [{ column: "id", value: id }])));
-    await load();
-    setUpdating(null);
+  function eliminarGroup(ids: string[]) {
+    setAccion({ ids, accion: "eliminar" });
   }
 
   async function confirmarEnvasadoGroup(ids: string[], horaEntrega: string) {
@@ -390,6 +375,9 @@ export default function AdminHoy() {
                       <div key={p.id}>
                         <p className="font-inter text-xs mt-0.5" style={{ color: p.formulas?.color_acento ?? "#8A8A8A" }}>
                           {nombreLinea(p.formulas?.nombre, p.presentacion_nombre)} x {p.cantidad}
+                          {["pendiente", "confirmado", "preparado"].includes(p.estado) && (
+                            <button onClick={() => setEditar(p.id)} className="ml-2 underline" style={{ color: "#8A8A8A" }}>Editar</button>
+                          )}
                         </p>
                         {p.ingredientes_excluidos && p.ingredientes_excluidos.length > 0 && (
                           <Restriccion texto={`Sin ${p.ingredientes_excluidos.join(", ")}`} />
@@ -620,6 +608,8 @@ export default function AdminHoy() {
           )}
         </>
       )}
+      {accion && <CancelarPedido {...accion} onClose={() => setAccion(null)} onDone={() => load()} />}
+      {editar && <EditarPedido id={editar} onClose={() => setEditar(null)} onDone={() => load()} />}
     </div>
   );
 }

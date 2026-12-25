@@ -8,7 +8,7 @@ import { nombreLinea } from "@/lib/catalogo";
 
 type Formula = { id: string; nombre: string; slug: string; color_acento: string; precio: number };
 
-type Movimiento = { monto: number; origen: string | null; metodo_pago: string | null; tipo: string; created_at: string };
+type Movimiento = { id: string; anula_id: string | null; monto: number; origen: string | null; metodo_pago: string | null; tipo: string; created_at: string };
 
 type Pedido = {
   id: string;
@@ -68,7 +68,7 @@ export default function FinanzasPage() {
         .neq("estado", "cancelado")
         .neq("estado", "eliminado")
         .order("dia_entrega"),
-      supabase.from("movimientos_balance").select("monto, origen, metodo_pago, tipo, created_at"),
+      supabase.from("movimientos_balance").select("id, anula_id, monto, origen, metodo_pago, tipo, created_at"),
     ]);
     setFormulas(f ?? []);
     setPedidos(p ?? []);
@@ -93,13 +93,19 @@ export default function FinanzasPage() {
   // Semana completa en hora de CDMX (lunes 00:00 a lunes 00:00).
   const desde = new Date(`${inicio}T00:00:00-06:00`).getTime();
   const hasta = desde + 7 * 24 * 60 * 60 * 1000;
+  // Una recarga anulada fue un error de captura: no cuenta como dinero.
+  const anuladas = new Set(movimientos.map((m) => m.anula_id).filter(Boolean));
   const recargas = movimientos.filter((m) => {
     const t = new Date(m.created_at).getTime();
-    return m.tipo === "recarga" && t >= desde && t < hasta;
+    return m.tipo === "recarga" && !anuladas.has(m.id) && t >= desde && t < hasta;
   });
   const suma = (lista: Movimiento[]) => lista.reduce((s, m) => s + Number(m.monto), 0);
   const pagos = recargas.filter((m) => m.origen === "pago");
   const regalado = suma(recargas.filter((m) => m.origen === "regalo"));
+  const reembolsado = -suma(movimientos.filter((m) => {
+    const t = new Date(m.created_at).getTime();
+    return m.origen === "reembolso" && t >= desde && t < hasta;
+  }));
   const saldoPorEntregar = suma(movimientos);
 
   const pedidosActivos = pedidos;
@@ -153,6 +159,11 @@ export default function FinanzasPage() {
                 <span key={metodo}>{metodo.charAt(0).toUpperCase() + metodo.slice(1)}: ${suma(pagos.filter((m) => m.metodo_pago === metodo)).toLocaleString("es-MX")}</span>
               ))}
             </div>
+            {reembolsado > 0 && (
+              <p className="font-inter text-xs mt-2" style={{ color: "#E05070" }}>
+                Reembolsado: ${reembolsado.toLocaleString("es-MX")} · Neto: ${(suma(pagos) - reembolsado).toLocaleString("es-MX")}
+              </p>
+            )}
             <p className="font-inter text-xs mt-3" style={{ color: "#555" }}>
               Créditos regalados: ${regalado.toLocaleString("es-MX")} · Saldo total por entregar a miembros: ${saldoPorEntregar.toLocaleString("es-MX")}
             </p>

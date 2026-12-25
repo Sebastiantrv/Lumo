@@ -35,6 +35,12 @@ export default function ConfiguracionPage() {
   const [guardando, setGuardando] = useState(false);
   const [guardado, setGuardado] = useState<Seccion | null>(null);
 
+  async function cambiarSegundoPaso(activo: boolean) {
+    const res = await adminWrite("configuracion", "upsert", { clave: "acceso_segundo_paso", valor: activo ? "si" : "no" }, undefined, { onConflict: "clave" });
+    if (!res.ok) return setError(res.error ?? "No se pudo guardar");
+    setConfig((c) => ({ ...c, segundoPaso: activo }));
+  }
+
   const load = useCallback(async () => {
     setConfig(await fetchConfig());
     setLoading(false);
@@ -185,6 +191,19 @@ export default function ConfiguracionPage() {
           style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)", color: "#6DBF67" }}>
           Se administran en Productos →
         </Link>
+      </Seccion>
+
+      {/* ── Acceso ── */}
+      <Seccion titulo="Acceso de miembros">
+        <div className="rounded-2xl p-4" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
+          <label className="flex items-center justify-between gap-3">
+            <span className="font-inter text-sm" style={{ color: "#F5F0E8" }}>Pedir clave en dispositivos nuevos</span>
+            <input type="checkbox" role="switch" checked={config.segundoPaso} onChange={(e) => cambiarSegundoPaso(e.target.checked)} />
+          </label>
+          <p className="font-inter text-xs mt-2" style={{ color: "#8A8A8A" }}>
+            Además de teléfono y código, cada miembro necesitará una vez la clave que generas en su ficha. No se la pide a los dispositivos donde hayan entrado desde esta actualización.
+          </p>
+        </div>
       </Seccion>
 
       {/* ── Contacto ── */}

@@ -110,3 +110,8 @@ export function isCutoffPassed(diaEntrega: string, horaLimite = 20): boolean {
   const cutoff = new Date(y, m - 1, d - 1, horaLimite, 0, 0, 0);
   return mexicoNow >= cutoff;
 }
+
+/** ¿Todavía se puede reservar o mover un pedido a ese día? */
+export function entregaAbierta(dia: string, diasEntrega: number[], horaLimite: number): boolean {
+  return diasEntrega.includes(new Date(dia + "T12:00:00").getDay()) && !isCutoffPassed(dia, horaLimite);
+}

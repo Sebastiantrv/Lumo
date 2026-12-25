@@ -30,11 +30,11 @@ export async function GET(req: NextRequest) {
 
   const { data: cliente, error } = await supabase
     .from("clientes")
-    .select("id, nombre, codigo_miembro, telefono, email, empresa, restricciones, notas, activo, created_at")
+    .select("id, nombre, codigo_miembro, telefono, email, empresa, restricciones, notas, activo, created_at, acceso_version")
     .eq("id", verified.clienteId)
     .single();
 
-  if (error || !cliente) {
+  if (error || !cliente || cliente.acceso_version !== verified.version) {
     return NextResponse.json({ error: "Sesión inválida o expirada" }, { status: 401 });
   }
 

@@ -5,6 +5,8 @@ import { POLL_INTERVAL_MS } from "@/lib/constants";
 import { useConfig } from "@/lib/use-config";
 import { formatDateLabel, formatHora, formatCreatedDate, capitalize, isCutoffPassed } from "@/lib/dates";
 import { nombreLinea } from "@/lib/catalogo";
+import CambiarPedido from "@/components/CambiarPedido";
+import { formatHoraLimite } from "@/lib/config";
 
 /* ---------- types ---------- */
 
@@ -22,6 +24,7 @@ interface Pedido {
   notas?: string | null;
   clientes: { nombre: string };
   presentacion_nombre?: string | null;
+  cancelado_mensaje?: string | null;
   formulas: { nombre: string; slug: string; color_acento: string; imagen_url?: string | null };
 }
 
@@ -620,11 +623,8 @@ export default function MiPedidoPage({
   const [pedidos, setPedidos] = useState<Pedido[] | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [showAdjustModal, setShowAdjustModal] = useState(false);
-  const [adjustStep, setAdjustStep] = useState<"choose" | "date" | "credit" | "sent">("choose");
-  const [adjustDate, setAdjustDate] = useState("");
-  const [adjustSending, setAdjustSending] = useState(false);
-  const [adjustSent, setAdjustSent] = useState(false);
-  const [adjustError, setAdjustError] = useState("");
+  const [saldoCancelado, setSaldoCancelado] = useState<string | null>(null);
+  const [recargar, setRecargar] = useState(0);
   const [hasFeedback, setHasFeedback] = useState(false);
   const [showFicha, setShowFicha] = useState(false);
 
@@ -673,12 +673,13 @@ export default function MiPedidoPage({
       const data = await res.json();
       setPedidos(data.pedidos as Pedido[]);
       if (data.hasFeedback) setHasFeedback(true);
+      setSaldoCancelado(data.saldo ?? null);
     }
 
     fetchPedidos();
     const interval = setInterval(fetchPedidos, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [token]);
+  }, [token, recargar]);
 
   if (notFound) {
     return (
@@ -1023,7 +1024,9 @@ export default function MiPedidoPage({
               marginBottom: 12,
             }}
           >
-            Este pedido ha sido cancelado. Si tienes dudas,{" "}
+            Este pedido ha sido cancelado.{saldoCancelado ? ` ${saldoCancelado}` : ""}
+            {p.cancelado_mensaje && <span className="block my-1 italic">&ldquo;{p.cancelado_mensaje}&rdquo;</span>}
+            {" "}Si tienes dudas,{" "}
             <a
               href={`https://wa.me/${lumoWhatsApp}?text=${encodeURIComponent(`Hola LUMO, tengo una consulta sobre mi pedido cancelado ${orderLabel}.`)}`}
               target="_blank"
@@ -1051,7 +1054,7 @@ export default function MiPedidoPage({
               marginBottom: 12,
             }}
           >
-            Este pedido ya no puede ajustarse desde aquí. Los cambios están disponibles hasta las 8:00 PM del día anterior a tu entrega.{" "}
+            Este pedido ya no puede ajustarse desde aquí. Los cambios están disponibles hasta las {formatHoraLimite(config.horaLimiteCambios)} del día anterior a tu entrega.{" "}
             <a
               href={`https://wa.me/${lumoWhatsApp}?text=${encodeURIComponent(`Hola LUMO, necesito ayuda con mi pedido ${orderLabel}.`)}`}
               target="_blank"
@@ -1158,7 +1161,7 @@ export default function MiPedidoPage({
           {/* Adjust button */}
           {canAdjust && !cutoffPassed && (
             <button
-              onClick={() => { setShowAdjustModal(true); setAdjustStep("choose"); setAdjustError(""); }}
+              onClick={() => setShowAdjustModal(true)}
               className="font-inter"
               style={{
                 padding: "10px 20px",
@@ -1171,300 +1174,20 @@ export default function MiPedidoPage({
                 cursor: "pointer",
               }}
             >
-              {adjustSent ? "Cambiar solicitud" : "Ajustar pedido"}
+              Cambiar o cancelar
             </button>
           )}
         </div>
       </div>
 
-      {/* Adjustment Modal */}
       {showAdjustModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.4)",
-            backdropFilter: "blur(6px)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: 20,
-          }}
-          onClick={() => setShowAdjustModal(false)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: "#F4EFE7",
-              borderRadius: 24,
-              padding: "32px 28px",
-              maxWidth: 400,
-              width: "100%",
-              boxShadow: "0 20px 60px rgba(0,0,0,0.15)",
-              animation: "pedidoCardIn 0.4s cubic-bezier(0.34,1.56,0.64,1) both",
-            }}
-          >
-            {adjustStep === "choose" && (
-              <>
-                <h2 className="font-cormorant" style={{ fontSize: 24, fontWeight: 300, color: "#1A1A1A", marginBottom: 6 }}>
-                  Ajustar pedido
-                </h2>
-                <p className="font-inter" style={{ fontSize: 13, color: "#8A8580", marginBottom: 24 }}>
-                  Selecciona una opción:
-                </p>
-                <button
-                  onClick={() => setAdjustStep("date")}
-                  className="font-inter"
-                  style={{
-                    width: "100%",
-                    padding: "16px 20px",
-                    borderRadius: 16,
-                    background: "rgba(74,94,58,0.06)",
-                    border: "1px solid rgba(74,94,58,0.15)",
-                    textAlign: "left",
-                    cursor: "pointer",
-                    marginBottom: 12,
-                  }}
-                >
-                  <span style={{ fontSize: 15, fontWeight: 600, color: "#1A1A1A", display: "block" }}>
-                    Cambiar fecha de entrega
-                  </span>
-                  <span style={{ fontSize: 13, color: "#8A8580", marginTop: 4, display: "block" }}>
-                    Recibir tu pedido en otra fecha
-                  </span>
-                </button>
-                <button
-                  onClick={() => setAdjustStep("credit")}
-                  className="font-inter"
-                  style={{
-                    width: "100%",
-                    padding: "16px 20px",
-                    borderRadius: 16,
-                    background: "rgba(184,134,11,0.06)",
-                    border: "1px solid rgba(184,134,11,0.12)",
-                    textAlign: "left",
-                    cursor: "pointer",
-                  }}
-                >
-                  <span style={{ fontSize: 15, fontWeight: 600, color: "#1A1A1A", display: "flex", alignItems: "center", gap: 8 }}>
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#B8860B" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2c0 0-8 9.27-8 13a8 8 0 0 0 16 0c0-3.73-8-13-8-13z"/></svg>
-                    Convertir en Balance LUMO
-                  </span>
-                  <span style={{ fontSize: 13, color: "#8A8580", marginTop: 4, display: "block" }}>
-                    Guarda el valor de tu pedido para usarlo en un próximo lote
-                  </span>
-                </button>
-                <button
-                  onClick={() => setShowAdjustModal(false)}
-                  className="font-inter"
-                  style={{ width: "100%", marginTop: 16, padding: 10, background: "none", border: "none", color: "#9A9490", fontSize: 13, cursor: "pointer" }}
-                >
-                  Volver
-                </button>
-              </>
-            )}
-
-            {adjustStep === "date" && (
-              <>
-                <h2 className="font-cormorant" style={{ fontSize: 24, fontWeight: 300, color: "#1A1A1A", marginBottom: 6 }}>
-                  Nueva fecha
-                </h2>
-                <p className="font-inter" style={{ fontSize: 13, color: "#8A8580", marginBottom: 20 }}>
-                  Selecciona la fecha en la que te gustaría recibir tu pedido:
-                </p>
-                <input
-                  type="date"
-                  value={adjustDate}
-                  onChange={(e) => setAdjustDate(e.target.value)}
-                  min={(() => {
-                    const d = new Date();
-                    d.setDate(d.getDate() + 2);
-                    return d.toISOString().split("T")[0];
-                  })()}
-                  className="font-inter"
-                  style={{
-                    width: "100%",
-                    padding: "12px 16px",
-                    borderRadius: 12,
-                    border: "1px solid rgba(0,0,0,0.1)",
-                    background: "rgba(255,255,255,0.6)",
-                    fontSize: 15,
-                    color: "#1A1A1A",
-                    marginBottom: 20,
-                  }}
-                />
-                <button
-                  onClick={async () => {
-                    if (!adjustDate) return;
-                    setAdjustSending(true);
-                    setAdjustError("");
-                    try {
-                      const res = await fetch("/api/ajuste", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          pedido_id: p.id,
-                          token: p.token,
-                          adjustment_type: "date_change",
-                          requested_date: adjustDate,
-                        }),
-                      });
-                      if (!res.ok) {
-                        const json = await res.json().catch(() => ({}));
-                        setAdjustError(json.error || "No pudimos enviar tu solicitud. Intenta de nuevo.");
-                        setAdjustSending(false);
-                        return;
-                      }
-                      setAdjustSent(true);
-                      setAdjustStep("sent");
-                    } catch {
-                      setAdjustError("No pudimos enviar tu solicitud. Verifica tu conexión e intenta de nuevo.");
-                    }
-                    setAdjustSending(false);
-                  }}
-                  disabled={!adjustDate || adjustSending}
-                  className="font-inter"
-                  style={{
-                    width: "100%",
-                    padding: "14px 20px",
-                    borderRadius: 100,
-                    background: adjustDate ? "#4A5E3A" : "rgba(74,94,58,0.3)",
-                    color: "#F4EFE7",
-                    border: "none",
-                    fontSize: 14,
-                    fontWeight: 600,
-                    cursor: adjustDate ? "pointer" : "default",
-                  }}
-                >
-                  {adjustSending ? "Enviando..." : "Confirmar cambio"}
-                </button>
-                {adjustError && (
-                  <p className="font-inter" style={{ fontSize: 12, color: "#7A2030", textAlign: "center", marginTop: 10 }} role="alert">
-                    {adjustError}
-                  </p>
-                )}
-                <button
-                  onClick={() => setAdjustStep("choose")}
-                  className="font-inter"
-                  style={{ width: "100%", marginTop: 12, padding: 10, background: "none", border: "none", color: "#9A9490", fontSize: 13, cursor: "pointer" }}
-                >
-                  Volver
-                </button>
-              </>
-            )}
-
-            {adjustStep === "credit" && (
-              <>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#B8860B" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2c0 0-8 9.27-8 13a8 8 0 0 0 16 0c0-3.73-8-13-8-13z"/></svg>
-                  <h2 className="font-cormorant" style={{ fontSize: 24, color: "#1A1A1A" }}>
-                    Balance LUMO
-                  </h2>
-                </div>
-                <p className="font-inter" style={{ fontSize: 13, color: "#8A8580", marginBottom: 20, lineHeight: 1.5 }}>
-                  Guarda el valor de tu pedido para usarlo en un próximo lote disponible.
-                </p>
-                <button
-                  onClick={async () => {
-                    setAdjustSending(true);
-                    setAdjustError("");
-                    try {
-                      const res = await fetch("/api/ajuste", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          pedido_id: p.id,
-                          token: p.token,
-                          adjustment_type: "credit_request",
-                          credit_validity_days: 30,
-                        }),
-                      });
-                      if (!res.ok) {
-                        const json = await res.json().catch(() => ({}));
-                        setAdjustError(json.error || "No pudimos enviar tu solicitud. Intenta de nuevo.");
-                        setAdjustSending(false);
-                        return;
-                      }
-                      setAdjustSent(true);
-                      setAdjustStep("sent");
-                    } catch {
-                      setAdjustError("No pudimos enviar tu solicitud. Verifica tu conexión e intenta de nuevo.");
-                    }
-                    setAdjustSending(false);
-                  }}
-                  disabled={adjustSending}
-                  className="font-inter"
-                  style={{
-                    width: "100%",
-                    padding: "14px 20px",
-                    borderRadius: 100,
-                    background: "#4A5E3A",
-                    color: "#F4EFE7",
-                    border: "none",
-                    fontSize: 14,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {adjustSending ? "Enviando..." : "Convertir en Balance LUMO"}
-                </button>
-                {adjustError && (
-                  <p className="font-inter" style={{ fontSize: 12, color: "#7A2030", textAlign: "center", marginTop: 10 }} role="alert">
-                    {adjustError}
-                  </p>
-                )}
-                <button
-                  onClick={() => setAdjustStep("choose")}
-                  className="font-inter"
-                  style={{ width: "100%", marginTop: 12, padding: 10, background: "none", border: "none", color: "#9A9490", fontSize: 13, cursor: "pointer" }}
-                >
-                  Volver
-                </button>
-              </>
-            )}
-
-            {adjustStep === "sent" && (
-              <>
-                <div style={{ textAlign: "center", padding: "20px 0 8px" }}>
-                  <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 56, height: 56, borderRadius: "50%", background: "rgba(74,94,58,0.10)", marginBottom: 16, animation: "checkCirclePulse 0.6s cubic-bezier(0.34,1.56,0.64,1) both" }}>
-                    <svg
-                      width="28" height="28" viewBox="0 0 24 24" fill="none"
-                      stroke="#4A5E3A" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-                      style={{ animation: "checkDraw 0.6s cubic-bezier(0.65,0,0.35,1) 0.2s both" }}
-                    >
-                      <path d="M5 13l4 4L19 7" style={{ strokeDasharray: 24, strokeDashoffset: 24, animation: "checkStroke 0.5s cubic-bezier(0.65,0,0.35,1) 0.3s forwards" }} />
-                    </svg>
-                  </div>
-                  <h2 className="font-cormorant" style={{ fontSize: 24, color: "#1A1A1A", marginBottom: 8 }}>
-                    Solicitud recibida
-                  </h2>
-                  <p className="font-inter" style={{ fontSize: 13, color: "#8A8580", lineHeight: 1.5 }}>
-                    Tu solicitud está en revisión. Te confirmaremos pronto.
-                  </p>
-                </div>
-                <button
-                  onClick={() => setShowAdjustModal(false)}
-                  className="font-inter"
-                  style={{
-                    width: "100%",
-                    marginTop: 20,
-                    padding: "14px 20px",
-                    borderRadius: 100,
-                    background: "#1A1A1A",
-                    color: "#F4EFE7",
-                    border: "none",
-                    fontSize: 14,
-                    fontWeight: 500,
-                    cursor: "pointer",
-                  }}
-                >
-                  Cerrar
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+        <CambiarPedido
+          token={p.token}
+          diaActual={p.dia_entrega}
+          config={config}
+          onClose={() => setShowAdjustModal(false)}
+          onDone={() => setRecargar((n) => n + 1)}
+        />
       )}
 
       {/* Footer */}
